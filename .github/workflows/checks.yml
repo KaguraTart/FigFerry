@@ -14,14 +14,15 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: python -m pip install ".[dev]"
+      - run: python -m pip install ".[dev,preview]"
       - run: python -m pytest -q
       - run: python -m figferry bundle clients --workspace .
+      - run: python -c "import pypdfium2, resvg_py"
       - run: python -m ruff check figferry tests scripts
       - run: python -m figferry create examples/uav.json -o output/demo
       - if: runner.os == 'Linux'
         run: python -m pip wheel . --no-deps -w output
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: native-files-${{ matrix.os }}
           path: output/
