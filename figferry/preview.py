@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -10,12 +11,16 @@ from PIL import Image
 
 from . import FONT, diagrams
 from .core import backend, publish
+from .render_fonts import office_env, pdf_fonts, svg_preview, yahei
 
 
 def find(name):
     override = os.getenv("FIGFERRY_" + name.upper())
     if override:
         return shutil.which(override)
+    local = Path(sys.executable).parent / name
+    if local.is_file() and local.is_symlink() and os.access(local, os.X_OK):
+        return str(local.resolve())
     exe = shutil.which(name)
     if exe:
         return exe
@@ -34,6 +39,7 @@ def find(name):
 
 
 def font_status():
+    info = {"requested": FONT, "local_font_files": bool(yahei())}
     if shutil.which("fc-match"):
         name = subprocess.run(
             ["fc-match", "-f", "%{family}", FONT],
@@ -42,13 +48,13 @@ def font_status():
             capture_output=True,
             timeout=10,
         ).stdout
-        return {"requested": FONT, "fontconfig": name, "exact_match": FONT in name.split(",")}
-    return {"requested": FONT, "exact_match": None}
+        return {**info, "fontconfig": name, "fontconfig_match": FONT in name.split(",")}
+    return {**info, "fontconfig_match": None}
 
 
-def run(*args):
+def run(*args, env=None):
     result = subprocess.run(
-        args, check=False, timeout=90, capture_output=True, text=True, errors="replace"
+        args, env=env, check=False, timeout=90, capture_output=True, text=True, errors="replace"
     )
     if result.returncode:
         raise RuntimeError(
@@ -99,6 +105,7 @@ def preview(source, output, page=1):
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         folder = Path(tmp)
         png = folder / "preview.png"
+        fonts = font_status()
         if source.suffix.lower() == ".pptx":
             renderer = "soffice"
             if not find(renderer):
@@ -112,11 +119,13 @@ def preview(source, output, page=1):
                 "--outdir",
                 str(folder),
                 str(source),
+                env=office_env(folder),
             )
             pdf = folder / (source.stem + ".pdf")
             if not pdf.is_file():
                 raise RuntimeError("LibreOffice did not create a PDF")
             convert(pdf, png, page)
+            fonts.update(pdf_fonts(pdf))
         else:
             renderer = "drawio"
             if not find(renderer):
@@ -128,18 +137,23 @@ def preview(source, output, page=1):
             meta = pages[page - 1]
             canvas = meta["width"], meta["height"]
             pdf = folder / "diagram.pdf"
-            run(
-                find(renderer),
-                "-x",
-                "-f",
-                "pdf",
-                "--page-index",
-                str(page),
-                "-o",
-                str(pdf),
-                str(source),
-            )
-            convert(pdf, png, 1, canvas if min(canvas) > 0 else None)
+            if svg_preview(source, page, folder, run, find(renderer), png):
+                renderer = "drawio-svg+resvg"
+                fonts.update({"font_files": ["msyh.ttc", "msyhbd.ttc"], "system_fonts": False})
+            else:
+                run(
+                    find(renderer),
+                    "-x",
+                    "-f",
+                    "pdf",
+                    "--page-index",
+                    str(page),
+                    "-o",
+                    str(pdf),
+                    str(source),
+                )
+                convert(pdf, png, 1, canvas if min(canvas) > 0 else None)
+                fonts.update(pdf_fonts(pdf))
         with Image.open(png) as im:
             size = im.size
             im.verify()
@@ -148,6 +162,6 @@ def preview(source, output, page=1):
         "path": str(output),
         "renderer": renderer,
         "size": size,
-        "font": font_status(),
+        "font": fonts,
         "visual_review": "pending",
     }

@@ -8,7 +8,7 @@ FigFerry is an open-source MCP service and Skill for editable scientific figures
 
 [下载 PowerPoint](examples/uav.pptx?raw=true) · [下载 draw.io](examples/uav.drawio?raw=true) · [场景源码](examples/uav.json) · [对照 draw.io 渲染](examples/uav-drawio.png)
 
-这个示例把任务指派、航迹规划和协同调度放在一页。两个文件各有 66 个对象，位图数量为零。试试把中间的「航迹规划」改成「航迹校验」，或拖动折线上的一个节点。图中的时间条只作示意。
+这个示例把任务指派、航迹规划和协同调度放在一页。两个文件都含 54 个节点和 12 条绑定连线，位图数量为零。试试把中间的「航迹规划」改成「航迹校验」，或拖动折线上的一个节点。图中的时间条只作示意。
 
 ## 三种用法
 
@@ -16,7 +16,7 @@ FigFerry is an open-source MCP service and Skill for editable scientific figures
 - **复刻**　由能看图的智能体识别布局和文字，按区域提交几何对象，再对照实际渲染检查。照片等局部素材需要单独提供裁剪文件和理由。
 - **修改**　读取已有文件，按页面和对象标识改文字、底色、字色和位置，另存后检查其他对象。复杂富文本和分组内移动有保护限制。
 
-当前为 **0.1.0a1 开发预览**。核心生成两种独立的可编辑工作副本。模型和读图来自已有智能体，绘舟无需额外的模型密钥。未连接的桌面窗口不会被标为实时模式。
+当前为 **0.1.0a1 开发预览**。核心生成两种独立的可编辑工作副本。模型和读图来自已有智能体，绘舟无需额外的模型密钥。Linux 用户还可在[隔离窗口中试用 Impress 实时改字](docs/impress.md)。
 
 ## 五分钟试用
 
@@ -41,7 +41,7 @@ figferry flow 任务输入 任务分配 航迹规划 -o output/route
 figferry edit output/route.drawio --page flow --id step2 --y 130 --fill "#ACEDDD" -o output/moved.drawio
 ```
 
-导出 PNG 时，PPTX 使用 LibreOffice，draw.io 文件使用 draw.io Desktop。两者均通过本机 PDF 渲染器输出整页。预览依赖独立安装，文件生成不需要打开编辑器。
+导出 PNG 时，PPTX 使用 LibreOffice，draw.io 文件使用 draw.io Desktop。绘舟会尝试用本机的微软雅黑渲染 draw.io 导出的 SVG。富文本等情况改用整页 PDF，检查报告会注明路径和可检测的替代字体。预览依赖独立安装，文件生成不需要打开编辑器。
 
 ```sh
 figferry preview output/revised.pptx -o output/revised.png
@@ -71,4 +71,4 @@ figferry bundle clients --workspace output
 
 新建与重建的文字统一指定微软雅黑（Microsoft YaHei）。项目不分发字体。缺字库的系统可能替换显示字体。原生文件的结构检查、PNG 导出和人工或模型视觉复核分别记录。
 
-[场景与示例](figferry/skills/figferry/references/scene.md) · [贡献说明](CONTRIBUTING.md) · [第三方说明](THIRD_PARTY.md)
+[场景与示例](figferry/skills/figferry/references/scene.md) · [开发路线](docs/roadmap.md) · [贡献说明](CONTRIBUTING.md) · [第三方说明](THIRD_PARTY.md)

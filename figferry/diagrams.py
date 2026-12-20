@@ -34,7 +34,7 @@ def vertex(root, key, parent, text, attrs, x, y, w, h):
 def text_style(n):
     return style(
         html=0,
-        whiteSpace="wrap",
+        whiteSpace="wrap" if "\n" in n.text else "nowrap",
         fontFamily=FONT,
         fontColor=n.color,
         fontSize=px(n.size),

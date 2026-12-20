@@ -22,8 +22,10 @@ Import the generated snippet for your client and install its Skill. Use fresh ou
 
 ## What to check
 
-For a preview, install LibreOffice for slides or draw.io Desktop for diagrams, then run `figferry preview output/uav.pptx -o output/uav.png`. The server can use Poppler or the optional PDFium binding. Check the generated PNG for clipped text, wrong routing or omissions. A structural pass alone cannot verify a visual match.
+For a preview, install LibreOffice for slides or draw.io Desktop for diagrams, then run `figferry preview output/uav.pptx -o output/uav.png`. The PDF path uses Poppler or PDFium. For simple FigFerry diagrams with local YaHei files, the server can render draw.io's SVG export using resvg. This leaves system fonts unchanged. Check the generated PNG for clipped text, wrong routing or omissions. A structural pass alone cannot verify a visual match.
 
 New text requests Microsoft YaHei. Supply it locally where licensed. A missing font can affect rendering. PowerPoint gets native tables and column charts. In draw.io these are editable groups of primitives. Save each file separately. External edits do not automatically propagate between formats.
+
+On Linux, an [experimental Impress adapter](impress.md) can inspect and rename a simple label in an explicitly selected, visible presentation. It leaves saving to the user. The smoke test runs in a separate virtual display.
 
 [Scene reference](../figferry/skills/figferry/references/scene.md) · [Verification and host matrix](verification.md) · [License](../LICENSE)

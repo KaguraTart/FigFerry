@@ -12,6 +12,7 @@ The project code is available under [MIT](LICENSE). External packages retain the
 | lxml | XML support | BSD-3-Clause |
 | defusedxml | Hardened XML parsing | PSF |
 | pypdfium2 | Optional PDF rendering | Apache-2.0 or BSD-3-Clause plus PDFium notices |
+| resvg-py | Optional rendering with local fonts | MIT plus dependency notices |
 | Hatchling, pytest, Ruff | Build and development | MIT |
 
-LibreOffice, draw.io Desktop and Poppler run as external programs if installed. Microsoft YaHei is requested by name. These programs and font files are not included in the package.
+LibreOffice including its optional system Python UNO binding, draw.io Desktop and Poppler run as external programs if installed. Microsoft YaHei is requested by name. These programs and font files are not included in the package.

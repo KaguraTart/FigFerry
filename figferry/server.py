@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 from typing import Any, Literal
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import FastMCP, Image
+from mcp.types import CallToolResult, TextContent
 
 from . import __version__, core
 from .lease import Control
@@ -12,7 +13,7 @@ from .model import Edit, Scene, flow
 from .preview import find, font_status, preview
 
 
-def build(workspace, controller):
+def build(workspace, controller, pipe=None, document=None):
     root = Path(workspace).resolve(strict=True)
     mcp = FastMCP(
         "FigFerry",
@@ -33,6 +34,24 @@ def build(workspace, controller):
             raise ValueError("Outside the configured FigFerry workspace")
         return p
 
+    if bool(pipe) != bool(document):
+        raise ValueError("Supply both --impress-pipe and --impress-document")
+    if pipe:
+        from .impress import request
+
+        current = safe(document)
+
+        @mcp.tool()
+        def inspect_impress() -> dict[str, Any]:
+            """Verify the configured visible Impress window and inspect its current page."""
+            return request(pipe, current)
+
+        @mcp.tool()
+        def edit_impress(id: str, text: str, revision: str) -> dict[str, Any]:
+            """Change a single plain label in the configured visible Impress window. Does not save."""
+            with controller.writing():
+                return request(pipe, current, {"id": id, "text": text, "revision": revision})
+
     @mcp.tool()
     def status() -> dict[str, Any]:
         """Show the workspace, file/preview capabilities, font evidence and clients."""
@@ -40,6 +59,7 @@ def build(workspace, controller):
             "version": __version__,
             "workspace": str(root),
             "file_formats": ["pptx", "drawio"],
+            "impress_configured": bool(pipe),
             "font": font_status(),
             "renderers": {k: find(k) for k in ("drawio", "soffice", "pdftoppm")},
             "control": controller.action(),
@@ -96,17 +116,26 @@ def build(workspace, controller):
             return core.modify(safe(path), safe(output), edits, sha256)
 
     @mcp.tool()
-    def render_preview(path: str, output: str, page: int = 1) -> dict[str, Any]:
-        """Render a saved document locally to a new PNG. Page numbers start at one. Review the PNG separately."""
+    def render_preview(
+        path: str, output: str, page: int = 1, include_image: bool = False
+    ) -> CallToolResult:
+        """Render a new PNG. Set include_image to send it to the host for visual review. Pages start at one."""
         with controller.writing():
-            return preview(safe(path), safe(output), page)
+            png = safe(output)
+            meta = preview(safe(path), png, page)
+            attach = include_image and png.stat().st_size <= 3_000_000
+            meta["image_attached"] = attach
+            content = [TextContent(type="text", text=json.dumps(meta, ensure_ascii=False))]
+            if attach:
+                content.append(Image(path=png).to_image_content())
+            return CallToolResult(content=content, structuredContent=meta)
 
     return mcp
 
 
-def serve(workspace, client=None):
+def serve(workspace, client=None, pipe=None, document=None):
     ctrl = Control(client)
     try:
-        build(workspace, ctrl).run(transport="stdio")
+        build(workspace, ctrl, pipe, document).run(transport="stdio")
     finally:
         ctrl.close()

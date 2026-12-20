@@ -18,11 +18,18 @@ def main():
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("doctor")
     sub.add_parser("schema")
+    p = sub.add_parser("impress", help="Inspect an explicitly selected, visible Impress window")
+    p.add_argument("--pipe", required=True)
+    p.add_argument("--document", type=Path, required=True)
+    for field in ("id", "text", "revision"):
+        p.add_argument("--" + field)
     for action in ("serve", "config", "bundle"):
         p = sub.add_parser(action)
         p.add_argument("--workspace", type=Path, default=Path.cwd())
         if action == "serve":
             p.add_argument("--client")
+            p.add_argument("--impress-pipe")
+            p.add_argument("--impress-document")
         if action == "config":
             p.add_argument("host", choices=HOSTS)
         if action == "bundle":
@@ -56,7 +63,7 @@ def main():
     if args.action == "serve":
         from .server import serve
 
-        return serve(args.workspace, args.client)
+        return serve(args.workspace, args.client, args.impress_pipe, args.impress_document)
     try:
         result = execute(args)
         print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -84,9 +91,17 @@ def execute(args):
         }
     if task == "inspect":
         return core.inspect(args.source)
+    if task == "impress":
+        from .impress import request
+
+        change = {"id": args.id, "text": args.text, "revision": args.revision}
+        if all(v is None for v in change.values()):
+            return request(args.pipe, args.document)
     ctrl = Control("CLI")
     try:
         with ctrl.writing():
+            if task == "impress":
+                return request(args.pipe, args.document, change)
             if task == "preview":
                 return preview(args.source, args.output, args.page)
             if task == "edit":
