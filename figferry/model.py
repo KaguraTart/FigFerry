@@ -1,0 +1,183 @@
+"""Shared drawing contract. All geometry is in points, measured from the top left."""
+
+from __future__ import annotations
+
+from collections import Counter
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+Id = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_.-]{0,95}$")]
+Color = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+Length = Annotated[float, Field(gt=0, le=4032)]
+Port = Literal["top", "left", "bottom", "right"]
+
+
+class Spec(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class Node(Spec):
+    id: Id
+    kind: Literal["rect", "round", "ellipse", "diamond", "text", "table", "bar", "image"] = "round"
+    x: float
+    y: float
+    w: Length
+    h: Length
+    text: str = ""
+    fill: Color | None = None
+    stroke: Color | None = None
+    line_width: float = Field(1.3, gt=0, le=50)
+    color: Color = "#102D42"
+    size: float = Field(16, gt=0, le=400)
+    bold: bool = False
+    align: Literal["left", "center", "right"] = "center"
+    group: Id | None = None
+    cells: list[list[str]] | None = None
+    values: dict[str, float] | None = None
+    image: str | None = None
+    reason: str | None = None
+
+    @model_validator(mode="after")
+    def valid(self):
+        if self.kind == "table" and (
+            not self.cells or not self.cells[0] or len(set(map(len, self.cells))) != 1
+        ):
+            raise ValueError(f"{self.id} needs a nonempty rectangular table")
+        if self.kind == "bar":
+            if self.h <= self.size * 3:
+                raise ValueError(f"{self.id} needs space for bar labels")
+            if not self.values or min(self.values.values()) < 0 or max(self.values.values()) <= 0:
+                raise ValueError(f"{self.id} needs nonnegative bar data and a positive maximum")
+        if self.kind == "image" and (not self.image or len((self.reason or "").strip()) < 8):
+            raise ValueError("Use an image only for one irreducible local crop. Explain why.")
+        if self.kind in ("bar", "table", "image") and self.text:
+            raise ValueError("Use separate editable labels for data and image nodes")
+        for field, kind in [
+            ("cells", "table"),
+            ("values", "bar"),
+            ("image", "image"),
+            ("reason", "image"),
+        ]:
+            if getattr(self, field) is not None and self.kind != kind:
+                raise ValueError(f"{field} belongs on a {kind} node")
+        return self
+
+
+class Edge(Spec):
+    id: Id
+    source: Id
+    target: Id
+    start: Port | None = None
+    end: Port | None = None
+    color: Color = "#11796D"
+    width: float = Field(2, gt=0, le=50)
+    arrow: bool = True
+    dashed: bool = False
+    bend: bool = False
+
+
+class Page(Spec):
+    id: Id
+    nodes: list[Node] = Field(min_length=1, max_length=5000)
+    edges: list[Edge] = Field(default_factory=list, max_length=10000)
+
+    @model_validator(mode="after")
+    def valid(self):
+        names = Counter(s.id for s in self.nodes + self.edges)
+        groups = {n.group for n in self.nodes if n.group}
+        if max(names.values()) > 1 or groups.intersection(names):
+            raise ValueError(f"Repeated object ID on {self.id}")
+        nodes = {s.id: s for s in self.nodes}
+        for edge in self.edges:
+            if edge.source not in nodes or edge.target not in nodes or edge.source == edge.target:
+                raise ValueError(f"Invalid endpoint on {self.id}/{edge.id}")
+            for key in [edge.source, edge.target]:
+                if nodes[key].kind in ("table", "bar", "image") or nodes[key].group:
+                    raise ValueError(f"Bind {edge.id} to an ungrouped shape instead of {key}")
+        return self
+
+
+class Scene(Spec):
+    width: Length = 960
+    height: Length = 540
+    background: Color = "#FFFFFF"
+    pages: list[Page] = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def valid(self):
+        if len({p.id for p in self.pages}) != len(self.pages):
+            raise ValueError("Duplicate page IDs")
+        for page in self.pages:
+            for n in page.nodes:
+                if (
+                    n.x < 0
+                    or n.y < 0
+                    or n.x + n.w > self.width + 0.001
+                    or n.y + n.h > self.height + 0.001
+                ):
+                    raise ValueError(f"Outside canvas: {page.id}/{n.id}")
+                if n.kind == "image" and n.w * n.h >= 0.85 * self.width * self.height:
+                    raise ValueError("Full-page raster overlays are not allowed")
+        return self
+
+
+class Edit(Spec):
+    page: str = Field(min_length=1)
+    id: str = Field(min_length=1)
+    text: str | None = None
+    fill: Color | None = None
+    color: Color | None = None
+
+    x: float | None = Field(None, ge=0)
+    y: float | None = Field(None, ge=0)
+
+    @model_validator(mode="after")
+    def check(self):
+        if all(v is None for v in (self.text, self.fill, self.color, self.x, self.y)):
+            raise ValueError("Specify text, fill, color or position")
+        return self
+
+
+# Site numbering for rectangular DrawingML shapes.
+SITES = {"top": (0.5, 0), "left": (0, 0.5), "bottom": (0.5, 1), "right": (1, 0.5)}
+
+
+def ports(a, b, edge):
+    dx = b.x + b.w / 2 - a.x - a.w / 2
+    dy = b.y + b.h / 2 - a.y - a.h / 2
+    if abs(dx) >= abs(dy):
+        u, v = ("right", "left") if dx >= 0 else ("left", "right")
+    else:
+        u, v = ("bottom", "top") if dy >= 0 else ("top", "bottom")
+    return edge.start or u, edge.end or v
+
+
+def flow(labels: list[str], vertical: bool = False) -> Scene:
+    """Lay out a short path. Longer or branched diagrams use an explicit scene."""
+    if not 1 <= len(labels) <= 7 or not all(s.strip() for s in labels):
+        raise ValueError("Use one to seven nonempty steps, or supply a scene")
+    count = len(labels)
+    nodes = []
+    edges = []
+    for i, text in enumerate(labels):
+        span = (480 if vertical else 896) / count
+        w, h = (530, span * 0.69) if vertical else (span * 0.8, 100)
+        x, y = (215, 30 + span * (i + 0.155)) if vertical else (32 + span * (i + 0.1), 220)
+        nodes.append(
+            Node(
+                id=f"step{i + 1}",
+                x=x,
+                y=y,
+                w=w,
+                h=h,
+                text=text,
+                fill="#E2F5EF",
+                stroke="#118573",
+                size=min(20, h * 0.38, w * 0.85 / max(len(text), 1)),
+                bold=True,
+            )
+        )
+        if i:
+            edges.append(Edge(id=f"edge{i}", source=f"step{i}", target=f"step{i + 1}"))
+    return Scene(pages=[Page(id="flow", nodes=nodes, edges=edges)])

@@ -1,0 +1,303 @@
+"""PowerPoint native object backend. All input coordinates are points."""
+
+from io import BytesIO
+from zipfile import ZipFile
+
+from pptx import Presentation
+from pptx.chart.data import CategoryChartData
+from pptx.dml.color import RGBColor
+from pptx.enum.chart import XL_CHART_TYPE, XL_TICK_MARK
+from pptx.enum.dml import MSO_LINE_DASH_STYLE
+from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE, MSO_SHAPE_TYPE
+from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
+from pptx.oxml.ns import qn
+from pptx.oxml.xmlchemy import OxmlElement
+from pptx.util import Pt
+
+from . import FONT
+from .assets import raster
+from .model import SITES, ports
+
+KINDS = {
+    "rect": MSO_SHAPE.RECTANGLE,
+    "round": MSO_SHAPE.ROUNDED_RECTANGLE,
+    "ellipse": MSO_SHAPE.OVAL,
+    "diamond": MSO_SHAPE.DIAMOND,
+}
+
+
+def rgb(hex_color):
+    return RGBColor.from_string(hex_color[1:].upper())
+
+
+def paint(fill, color):
+    if color:
+        fill.solid()
+        fill.fore_color.rgb = rgb(color)
+    else:
+        fill.background()
+
+
+def fontify(font, size, color, bold):
+    font.name = FONT
+    font.size = Pt(size)
+    font.color.rgb = rgb(color)
+    font.bold = bold
+    pr = font._element
+    for tag in ("a:ea", "a:cs"):
+        item = pr.find(qn(tag))
+        if item is None:
+            item = OxmlElement(tag)
+            pr.insert_element_before(
+                item, "a:cs", "a:sym", "a:hlinkClick", "a:hlinkMouseOver", "a:rtl", "a:extLst"
+            )
+        item.set("typeface", FONT)
+
+
+def label(frame, n, text, header=False):
+    frame.clear()
+    frame.auto_size = MSO_AUTO_SIZE.NONE
+    frame.word_wrap = True
+    frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+    frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = Pt(0)
+    for i, line in enumerate(text.split("\n")):
+        p = frame.add_paragraph() if i else frame.paragraphs[0]
+        p.alignment = {"left": PP_ALIGN.LEFT, "center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT}[
+            n.align
+        ]
+        p.space_after = Pt(0)
+        run = p.add_run()
+        run.text = line
+        fontify(run.font, n.size, "#FFFFFF" if header else n.color, n.bold or header)
+
+
+def draw_node(shapes, n, folder):
+    pos = tuple(Pt(i) for i in [n.x, n.y, n.w, n.h])
+    if n.kind == "table":
+        shape = shapes.add_table(len(n.cells), len(n.cells[0]), *pos)
+        for r, row in enumerate(n.cells):
+            for c, text in enumerate(row):
+                cell = shape.table.cell(r, c)
+                cell.margin_left = cell.margin_right = cell.margin_top = cell.margin_bottom = Pt(0)
+                paint(cell.fill, (n.stroke or "#11796D") if not r else (n.fill or "#E2F5EF"))
+                label(cell.text_frame, n, text, r == 0)
+    elif n.kind == "bar":
+        data = CategoryChartData()
+        data.categories = list(n.values)
+        data.add_series(n.id, list(n.values.values()))
+        shape = shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, *pos, data)
+        chart = shape.chart
+        chart.has_legend = False
+        chart.has_title = False
+        chart.value_axis.minimum_scale = 0
+        chart.value_axis.has_major_gridlines = False
+        fontify(chart.font, n.size, n.color, n.bold)
+        for axis in (chart.category_axis, chart.value_axis):
+            axis.major_tick_mark = XL_TICK_MARK.NONE
+            fontify(axis.tick_labels.font, n.size, n.color, n.bold)
+        paint(chart.series[0].format.fill, n.fill or "#11796D")
+    elif n.kind == "image":
+        shape = shapes.add_picture(BytesIO(raster(folder, n)), *pos)
+        shape._element.nvPicPr.cNvPr.set("descr", n.reason)
+    else:
+        shape = (
+            shapes.add_textbox(*pos) if n.kind == "text" else shapes.add_shape(KINDS[n.kind], *pos)
+        )
+        paint(shape.fill, n.fill)
+        paint(shape.line.fill, n.stroke)
+        if n.stroke:
+            shape.line.width = Pt(n.line_width)
+        if n.kind == "round":
+            shape.adjustments[0] = 0.12
+        style = shape._element.find(qn("p:style"))
+        if style is not None:
+            shape._element.remove(style)
+        if n.text:
+            label(shape.text_frame, n, n.text)
+    shape.name = n.id
+    return shape
+
+
+def render(scene, path, folder):
+    prs = Presentation()
+    prs.slide_width = Pt(scene.width)
+    prs.slide_height = Pt(scene.height)
+    prs.core_properties.author = ""
+    prs.core_properties.last_modified_by = ""
+    prs.core_properties.comments = ""
+    for page in scene.pages:
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        slide.name = page.id
+        paint(slide.background.fill, scene.background)
+        nodes = {n.id: n for n in page.nodes}
+        shapes = {}
+        groups = {}
+        for n in page.nodes:
+            if n.group and n.group not in groups:
+                groups[n.group] = slide.shapes.add_group_shape()
+                groups[n.group].name = n.group
+            tree = groups[n.group].shapes if n.group else slide.shapes
+            shapes[n.id] = draw_node(tree, n, folder)
+        for e in page.edges:
+            a, b = ports(nodes[e.source], nodes[e.target], e)
+            line = slide.shapes.add_connector(
+                MSO_CONNECTOR.ELBOW if e.bend else MSO_CONNECTOR.STRAIGHT, 0, 0, 0, 0
+            )
+            line.name = e.id
+            line.begin_connect(shapes[e.source], list(SITES).index(a))
+            line.end_connect(shapes[e.target], list(SITES).index(b))
+            # Ellipses have intermediate diagonal connection sites as well.
+            for key, port, tag in ((e.source, a, "a:stCxn"), (e.target, b, "a:endCxn")):
+                if nodes[key].kind == "ellipse":
+                    line._element.find(".//" + qn(tag)).set("idx", str(2 * list(SITES).index(port)))
+            style = line._element.find(qn("p:style"))
+            if style is not None:
+                line._element.remove(style)
+            line.line.width = Pt(e.width)
+            line.line.color.rgb = rgb(e.color)
+            if e.dashed:
+                line.line.dash_style = MSO_LINE_DASH_STYLE.DASH
+            if e.arrow:
+                end = OxmlElement("a:tailEnd")
+                end.set("type", "triangle")
+                line._element.spPr.get_or_add_ln().append(end)
+    prs.save(str(path))
+
+
+def load(path):
+    with ZipFile(path) as z:
+        if sum(x.file_size for x in z.infolist()) > 256_000_000:
+            raise ValueError("Uncompressed presentation exceeds 256 MB")
+    return Presentation(str(path))
+
+
+def walk(shapes):
+    for s in shapes:
+        yield s
+        if s.shape_type == MSO_SHAPE_TYPE.GROUP:
+            yield from walk(s.shapes)
+
+
+def page_key(s):
+    return s.name or f"slide-{s.slide_id}"
+
+
+def solid_color(elem):
+    color = elem.find(qn("a:solidFill") + "/" + qn("a:srgbClr"))
+    return "#" + color.get("val") if color is not None else None
+
+
+def inspect(path):
+    prs = load(path)
+    pages = []
+    for slide in prs.slides:
+        shapes = list(walk(slide.shapes))
+        ids = {str(s.shape_id): s.name for s in shapes}
+        cells = []
+        for s in shapes:
+            kind = "node"
+            obj = {
+                "id": s.name,
+                "native": s.shape_id,
+                "nested": s._element.getparent().tag == qn("p:grpSp"),
+                "bounds": [round(v.pt, 3) for v in (s.left, s.top, s.width, s.height)],
+            }
+            if s._element.tag == qn("p:cxnSp"):
+                kind = "edge"
+                for key, tag in [("source", "a:stCxn"), ("target", "a:endCxn")]:
+                    link = s._element.find(".//" + qn(tag))
+                    obj[key] = ids.get(link.get("id")) if link is not None else None
+            elif s.has_table:
+                kind = "table"
+                obj["cells"] = [[c.text for c in row.cells] for row in s.table.rows]
+            elif s.has_chart:
+                kind = "chart"
+            elif s.shape_type == MSO_SHAPE_TYPE.GROUP:
+                kind = "group"
+            elif s.shape_type == MSO_SHAPE_TYPE.PICTURE:
+                kind = "image"
+            elif s.has_text_frame:
+                obj["text"] = s.text
+                obj["fill"] = solid_color(s._element.spPr)
+                colors = {solid_color(r) for r in s._element.iter(qn("a:rPr"))}
+                obj["color"] = next(iter(colors)) if len(colors) == 1 else None
+            if kind != "group":
+                obj["fonts"] = sorted(
+                    {
+                        x.get("typeface", "")
+                        for tag in ("a:latin", "a:ea", "a:cs")
+                        for x in s._element.iter(qn(tag))
+                    }
+                )
+                if s.has_chart:
+                    obj["fonts"] = sorted(
+                        {x.get("typeface", "") for x in s.chart._chartSpace.iter(qn("a:latin"))}
+                    )
+            obj["kind"] = kind
+            cells.append(obj)
+        pages.append({"id": page_key(slide), "items": cells})
+    return {"width": prs.slide_width.pt, "height": prs.slide_height.pt, "pages": pages}
+
+
+def move(slide, shape, edit):
+    if shape._element.getparent().tag == qn("p:grpSp") or shape.rotation:
+        raise ValueError("Move unrotated top-level shapes only")
+    old_x, old_y = shape.left, shape.top
+    if edit.x is not None:
+        shape.left = Pt(edit.x)
+    if edit.y is not None:
+        shape.top = Pt(edit.y)
+    dx, dy = shape.left - old_x, shape.top - old_y
+    for line in slide.shapes:
+        if line._element.tag != qn("p:cxnSp"):
+            continue
+        for side, tag in (("begin", "a:stCxn"), ("end", "a:endCxn")):
+            connection = line._element.find(".//" + qn(tag))
+            if connection is None or connection.get("id") != str(shape.shape_id):
+                continue
+            if line.rotation:
+                raise ValueError("Cannot move a rotated connector safely")
+            for axis, delta in (("x", dx), ("y", dy)):
+                attr = side + "_" + axis
+                setattr(line, attr, getattr(line, attr) + delta)
+
+
+def modify(source, output, edits):
+    prs = load(source)
+    for edit in edits:
+        pages = [s for s in prs.slides if page_key(s) == edit.page]
+        if len(pages) != 1:
+            raise ValueError("Missing or ambiguous page")
+        matches = [s for s in walk(pages[0].shapes) if s.name == edit.id]
+        if len(matches) != 1:
+            raise ValueError(f"Missing or ambiguous object: {edit.id}")
+        shape = matches[0]
+        if not shape.has_text_frame:
+            raise ValueError("Choose a text shape")
+        if edit.x is not None or edit.y is not None:
+            move(pages[0], shape, edit)
+        if edit.fill:
+            paint(shape.fill, edit.fill)
+        ps = shape.text_frame.paragraphs
+        runs = [r for p in ps for r in p.runs]
+        if edit.text is not None:
+            if len(ps) != 1 or len(runs) > 1 or "\n" in edit.text:
+                raise ValueError("Cannot safely replace rich or multiline text in place")
+            r = runs[0] if runs else ps[0].add_run()
+            r.text = edit.text
+            r.font.name = FONT
+            for tag in ("a:ea", "a:cs"):
+                item = r.font._element.find(qn(tag))
+                if item is None:
+                    item = OxmlElement(tag)
+                    r.font._element.insert_element_before(
+                        item, "a:cs", "a:sym", "a:hlinkClick", "a:extLst"
+                    )
+                item.set("typeface", FONT)
+            runs = [r]
+        if edit.color:
+            if not runs:
+                raise ValueError("No text to recolor")
+            for r in runs:
+                r.font.color.rgb = rgb(edit.color)
+    prs.save(str(output))

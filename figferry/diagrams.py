@@ -1,0 +1,298 @@
+"""Read, author and edit page-scoped mxGraph XML, including deflated pages."""
+
+import base64
+import zlib
+from urllib.parse import unquote
+from xml.etree import ElementTree as ET
+
+from defusedxml.ElementTree import fromstring
+
+from . import FONT
+from .assets import raster
+from .model import SITES, ports
+
+SCALE = 4 / 3
+LIMIT = 48 * 1024 * 1024
+
+
+def px(value):
+    return f"{value * SCALE:.5f}".rstrip("0").rstrip(".")
+
+
+def style(**keys):
+    return "".join(f"{key}={value};" for key, value in keys.items())
+
+
+def vertex(root, key, parent, text, attrs, x, y, w, h):
+    cell = ET.SubElement(root, "mxCell", id=key, parent=parent, vertex="1", value=text, style=attrs)
+    ET.SubElement(
+        cell, "mxGeometry", x=px(x), y=px(y), width=px(w), height=px(h), **{"as": "geometry"}
+    )
+    return cell
+
+
+def text_style(n):
+    return style(
+        html=0,
+        whiteSpace="wrap",
+        fontFamily=FONT,
+        fontColor=n.color,
+        fontSize=px(n.size),
+        fontStyle=int(n.bold),
+        align=n.align,
+        verticalAlign="middle",
+        spacing=0,
+    )
+
+
+def draw_data(root, n, parent, x, y):
+    vertex(root, n.id, parent, "", "group;", x, y, n.w, n.h)
+    if n.kind == "table":
+        w = n.w / len(n.cells[0])
+        h = n.h / len(n.cells)
+        for row, items in enumerate(n.cells):
+            for col, label in enumerate(items):
+                fill = (n.stroke or "#11796D") if row == 0 else n.fill or "#E2F5EF"
+                cell_style = n if row else n.model_copy(update={"color": "#FFFFFF", "bold": True})
+                fmt = text_style(cell_style) + style(fillColor=fill, strokeColor="#FFFFFF")
+                vertex(root, f"{n.id}:cell:{row}:{col}", n.id, label, fmt, col * w, row * h, w, h)
+    else:
+        w = n.w / len(n.values)
+        for i, (label, v) in enumerate(n.values.items()):
+            bar = (n.h - n.size * 3) * v / max(n.values.values())
+            top = n.h - bar - n.size * 1.5
+            if bar > 0:
+                vertex(
+                    root,
+                    f"{n.id}:bar:{i}",
+                    n.id,
+                    "",
+                    style(fillColor=n.fill or "#11796D", strokeColor="none"),
+                    (i + 0.18) * w,
+                    top,
+                    0.64 * w,
+                    bar,
+                )
+            for tag, val, offset in [
+                ("label", label, n.h - n.size * 1.5),
+                ("value", f"{v:g}", top - n.size * 1.5),
+            ]:
+                vertex(
+                    root,
+                    f"{n.id}:{tag}:{i}",
+                    n.id,
+                    val,
+                    "text;" + text_style(n) + style(fillColor="none", strokeColor="none"),
+                    i * w,
+                    offset,
+                    w,
+                    n.size * 1.5,
+                )
+
+
+def render(scene, path, folder):
+    doc = ET.Element("mxfile", host="FigFerry")
+    for p in scene.pages:
+        diagram = ET.SubElement(doc, "diagram", id=p.id, name=p.id)
+        model = ET.SubElement(
+            diagram,
+            "mxGraphModel",
+            grid="0",
+            page="1",
+            pageScale="1",
+            pageWidth=px(scene.width),
+            pageHeight=px(scene.height),
+            background=scene.background,
+        )
+        root = ET.SubElement(model, "root")
+        ET.SubElement(root, "mxCell", id="0")
+        ET.SubElement(root, "mxCell", id="1", parent="0")
+        origins = {}
+        for n in p.nodes:
+            if n.group and n.group not in origins:
+                members = [s for s in p.nodes if s.group == n.group]
+                gx = min(m.x for m in members)
+                gy = min(m.y for m in members)
+                origins[n.group] = (gx, gy)
+                vertex(
+                    root,
+                    n.group,
+                    "1",
+                    "",
+                    "group;",
+                    gx,
+                    gy,
+                    max(m.x + m.w for m in members) - gx,
+                    max(m.y + m.h for m in members) - gy,
+                )
+            ox, oy = origins.get(n.group, (0, 0))
+            x, y = n.x - ox, n.y - oy
+            parent = n.group or "1"
+            if n.kind in ("table", "bar"):
+                draw_data(root, n, parent, x, y)
+                continue
+            if n.kind == "image":
+                data = base64.b64encode(raster(folder, n)).decode()
+                attrs = "shape=image;imageAspect=0;image=data:image/png," + data + ";"
+            else:
+                prefix = {"diamond": "rhombus;", "ellipse": "ellipse;", "text": "text;"}.get(
+                    n.kind, ""
+                )
+                attrs = (
+                    prefix
+                    + text_style(n)
+                    + style(
+                        rounded=int(n.kind == "round"),
+                        arcSize=12,
+                        strokeColor=n.stroke or "none",
+                        strokeWidth=px(n.line_width),
+                        fillColor=n.fill or "none",
+                    )
+                )
+            cell = vertex(root, n.id, parent, n.text, attrs, x, y, n.w, n.h)
+            if n.reason:
+                cell.set("rasterReason", n.reason)
+        nodes = {n.id: n for n in p.nodes}
+        for e in p.edges:
+            a, b = ports(nodes[e.source], nodes[e.target], e)
+            st = style(
+                edgeStyle="orthogonalEdgeStyle" if e.bend else "none",
+                rounded=0,
+                html=0,
+                dashed=int(e.dashed),
+                strokeColor=e.color,
+                strokeWidth=px(e.width),
+                endArrow="block" if e.arrow else "none",
+                endFill=1,
+                exitX=SITES[a][0],
+                exitY=SITES[a][1],
+                entryX=SITES[b][0],
+                entryY=SITES[b][1],
+                fontFamily=FONT,
+            )
+            edge = ET.SubElement(
+                root,
+                "mxCell",
+                id=e.id,
+                parent="1",
+                edge="1",
+                source=e.source,
+                target=e.target,
+                style=st,
+            )
+            ET.SubElement(edge, "mxGeometry", relative="1", **{"as": "geometry"})
+    ET.ElementTree(doc).write(path, encoding="utf-8", xml_declaration=True)
+
+
+def load(path):
+    if path.stat().st_size > LIMIT:
+        raise ValueError("Large diagram")
+    doc = fromstring(path.read_bytes(), forbid_dtd=True)
+    if doc.tag != "mxfile" or not doc.findall("diagram"):
+        raise ValueError("Expected mxfile with at least one page")
+    remaining = LIMIT
+    for p in doc.findall("diagram"):
+        if p.find("mxGraphModel") is None:
+            raw = base64.b64decode("".join((p.text or "").split()), validate=True)
+            decoder = zlib.decompressobj(-15)
+            chunk = decoder.decompress(raw, remaining + 1)
+            if len(chunk) > remaining or not decoder.eof or decoder.unused_data:
+                raise ValueError("Invalid or oversized compressed page")
+            remaining -= len(chunk)
+            model = fromstring(unquote(chunk.decode("ascii"), errors="strict"), forbid_dtd=True)
+            p.text = None
+            p.append(model)
+        if p.find("mxGraphModel/root") is None:
+            raise ValueError("Unrecognized diagram layout")
+    return doc
+
+
+def page_key(page):
+    return page.get("id") or page.get("name")
+
+
+def children(page):
+    for wrapper in page.find("mxGraphModel/root"):
+        cell = wrapper if wrapper.tag == "mxCell" else wrapper.find("mxCell")
+        if cell is None:
+            continue
+        yield wrapper.get("id") or cell.get("id"), cell, wrapper
+
+
+def inspect(path):
+    doc = load(path)
+    pages = []
+    for p in doc.findall("diagram"):
+        items = []
+        model = p.find("mxGraphModel")
+        for uid, c, owner in children(p):
+            st = c.get("style", "")
+            if c.get("edge") == "1":
+                item = {"kind": "edge", "source": c.get("source"), "target": c.get("target")}
+            elif c.get("vertex") == "1":
+                opts = dict(s.split("=", 1) for s in st.split(";") if "=" in s)
+                kind = (
+                    "group" if st.startswith("group;") else ("image" if "image" in opts else "node")
+                )
+                geo = c.find("mxGeometry")
+                if geo is None:
+                    raise ValueError(f"Missing geometry for {uid}")
+                item = {
+                    "kind": kind,
+                    "text": owner.get("label", c.get("value", "")),
+                    "nested": c.get("parent") != "1",
+                    "fill": opts.get("fillColor"),
+                    "color": opts.get("fontColor"),
+                    "fonts": [opts["fontFamily"]] if "fontFamily" in opts else [],
+                    "bounds": [
+                        round(float(geo.get(k, "0")) / SCALE, 3)
+                        for k in ("x", "y", "width", "height")
+                    ],
+                }
+            else:
+                continue
+            items.append({"id": uid, **item})
+        pages.append(
+            {
+                "id": page_key(p),
+                "width": float(model.get("pageWidth", "0")) / SCALE,
+                "height": float(model.get("pageHeight", "0")) / SCALE,
+                "items": items,
+            }
+        )
+    return {"pages": pages}
+
+
+def modify(source, output, edits):
+    doc = load(source)
+    for e in edits:
+        pages = [p for p in doc.findall("diagram") if page_key(p) == e.page]
+        if len(pages) != 1:
+            raise ValueError("Missing or ambiguous page")
+        matches = [(cell, owner) for uid, cell, owner in children(pages[0]) if uid == e.id]
+        if len(matches) != 1:
+            raise ValueError(f"Missing or ambiguous object: {e.id}")
+        c, owner = matches[0]
+        st = c.get("style", "")
+        if c.get("vertex") != "1" or st.startswith("group;") or "image=" in st:
+            raise ValueError("Choose a text or shape cell")
+        changes = {}
+        if e.x is not None or e.y is not None:
+            geo = c.find("mxGeometry")
+            if c.get("parent") != "1" or geo is None or geo.get("relative") == "1":
+                raise ValueError("Move absolute, top-level shapes only")
+            for key in ("x", "y"):
+                if getattr(e, key) is not None:
+                    geo.set(key, px(getattr(e, key)))
+        if e.text is not None:
+            if "html=1" in st:
+                raise ValueError("Cannot safely replace HTML labels")
+            owner.set("value" if owner is c else "label", e.text)
+            changes["fontFamily"] = FONT
+        if e.fill:
+            changes["fillColor"] = e.fill
+        if e.color:
+            changes["fontColor"] = e.color
+        parts = [s for s in st.split(";") if s and s.partition("=")[0] not in changes]
+        c.set("style", "".join(s + ";" for s in parts) + style(**changes))
+    ET.ElementTree(doc).write(output, encoding="utf-8", xml_declaration=True)

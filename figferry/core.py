@@ -1,0 +1,201 @@
+"""Transactional exports. A file is published only after it can be read back."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import tempfile
+from collections import Counter
+from pathlib import Path
+
+from . import FONT, diagrams, slides
+from .model import Edit, Scene
+
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def backend(path):
+    fmt = Path(path).suffix.lower()
+    if fmt not in (".pptx", ".drawio"):
+        raise ValueError("Expected a .pptx or .drawio path")
+    return slides if fmt == ".pptx" else diagrams
+
+
+def audit(data):
+    issues = []
+
+    def issue(level, code, key):
+        issues.append({"severity": level, "code": code, "object": key})
+
+    for key, count in Counter(p["id"] for p in data["pages"]).items():
+        if not key or count > 1:
+            issue("error", "ambiguous_page", key)
+    for page in data["pages"]:
+        width = page.get("width", data.get("width"))
+        height = page.get("height", data.get("height"))
+        index = Counter(i["id"] for i in page["items"])
+        labels = []
+        for cell in page["items"]:
+            key = f"{page['id']}/{cell['id']}"
+            if not cell["id"] or index[cell["id"]] > 1:
+                issue("error", "ambiguous_id", key)
+            if cell["kind"] == "edge":
+                if not all(index[cell[k]] == 1 for k in ["source", "target"]):
+                    issue("error", "unbound_edge", key)
+                continue
+            x, y, w, h = cell["bounds"]
+            if (
+                width
+                and height
+                and (min(x, y) < -0.01 or x + w > width + 0.01 or y + h > height + 0.01)
+            ):
+                issue("warning", "outside_page", key)
+            if cell.get("text") or cell.get("cells"):
+                if set(cell.get("fonts", [])) != {FONT}:
+                    issue("warning", "verify_font", key)
+                if cell.get("text") and not cell.get("nested"):
+                    labels.append((key, x, y, w, h))
+            if cell["kind"] == "image":
+                issue("warning", "review_bitmap", key)
+        # Sweep only top-level label boxes. Groups have local coordinates.
+        active = []
+        for key, x, y, w, h in sorted(labels, key=lambda r: r[1]):
+            active = [r for r in active if r[1] > x + 0.5]
+            for other, _, top, bottom in active:
+                if top < y + h - 0.5 and bottom > y + 0.5:
+                    issue("warning", "label_boxes_intersect", f"{other}, {key}")
+                    break
+            active.append((key, x + w, y, y + h))
+    return issues
+
+
+def inspect(path):
+    path = Path(path)
+    data = backend(path).inspect(path)
+    return {
+        **data,
+        "issues": audit(data),
+        "sha256": digest(path),
+        "path": str(path.resolve()),
+        "visual_review": "not performed",
+    }
+
+
+def publish(temp, target):
+    # Atomic create-if-absent. Never overwrite an unrelated document or a symlink.
+    try:
+        os.link(temp, target)
+    except FileExistsError:
+        raise FileExistsError(f"Choose a new output path: {target}") from None
+
+
+def summary(report):
+    return {
+        "sha256": report["sha256"],
+        "pages": len(report["pages"]),
+        "items": sum(len(p["items"]) for p in report["pages"]),
+        "issues": report["issues"][:100],
+        "issue_count": len(report["issues"]),
+        "visual_review": report["visual_review"],
+    }
+
+
+def verify(scene, data):
+    if len(scene.pages) != len(data["pages"]):
+        raise ValueError("Page count changed")
+    if any(i["severity"] == "error" for i in data["issues"]):
+        raise ValueError(str(data["issues"][:5]))
+    for p, actual in zip(scene.pages, data["pages"]):
+        if p.id != actual["id"]:
+            raise ValueError("Page identity changed")
+        items = {x["id"]: x for x in actual["items"]}
+        for n in p.nodes:
+            if n.id not in items or (n.text and items[n.id].get("text") != n.text):
+                raise ValueError(f"Node failed readback: {n.id}")
+        for e in p.edges:
+            if any(items[e.id].get(k) != getattr(e, k) for k in ("source", "target")):
+                raise ValueError(f"Invalid connection: {e.id}")
+
+
+def create(scene: Scene, base, formats=("pptx", "drawio"), folder="."):
+    base = Path(base)
+    if not formats or len(formats) != len(set(formats)) or set(formats) - {"pptx", "drawio"}:
+        raise ValueError("Choose pptx, drawio or both")
+    outputs = [base.parent / (base.name + "." + fmt) for fmt in formats]
+    if any(p.exists() for p in outputs):
+        raise FileExistsError("Choose a new output stem")
+    base.parent.mkdir(parents=True, exist_ok=True)
+    results = []
+    with tempfile.TemporaryDirectory(dir=base.parent) as tmp:
+        for path in outputs:
+            file = Path(tmp) / path.name
+            backend(path).render(scene, file, folder)
+            report = inspect(file)
+            verify(scene, report)
+            results.append({"path": str(path.resolve()), **summary(report)})
+        for i, path in enumerate(outputs):
+            try:
+                publish(Path(tmp) / path.name, path)
+            except OSError as exc:
+                raise OSError(f"{exc}. Already published: {outputs[:i]}") from exc
+    return {"mode": "file", "outputs": results}
+
+
+def modify(source, output, edits: list[Edit], expected: str):
+    source, output = Path(source), Path(output)
+    if not edits or backend(source) != backend(output):
+        raise ValueError("Specify edits in the original format")
+    if output.exists():
+        raise FileExistsError("Use a fresh output file")
+    if len({(e.page, e.id) for e in edits}) != len(edits):
+        raise ValueError("Combine updates for each object")
+    if digest(source) != expected:
+        raise ValueError("Source changed. Inspect it again.")
+    before = inspect(source)
+    if any(i["code"] in {"ambiguous_page", "ambiguous_id"} for i in before["issues"]):
+        raise ValueError("Ambiguous page or shape identities. Rename duplicate objects first.")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        file = Path(tmp) / output.name
+        backend(source).modify(source, file, edits)
+        after = inspect(file)
+        if digest(source) != expected:
+            raise ValueError("Concurrent edit. Inspect again.")
+
+        def index(d):
+            return {(p["id"], item["id"]): item for p in d["pages"] for item in p["items"]}
+
+        a, b = index(before), index(after)
+        if a.keys() != b.keys():
+            raise ValueError("Object set changed")
+        changes = {(e.page, e.id): e for e in edits}
+        moved = {key for key, e in changes.items() if e.x is not None or e.y is not None}
+        for key, old in a.items():
+            new = b[key]
+            if key not in changes:
+                if old["kind"] == "edge" and any(
+                    (key[0], old[k]) in moved for k in ("source", "target")
+                ):
+                    old = {**old, "bounds": new.get("bounds")} if "bounds" in new else old
+                if old != new:
+                    raise ValueError(f"Unrelated change: {key}")
+                continue
+            e = changes[key]
+            if e.text is not None and new.get("text") != e.text:
+                raise ValueError("Text readback failed")
+            for field in ("fill", "color"):
+                requested = getattr(e, field)
+                if requested and (new.get(field) or "").lower() != requested.lower():
+                    raise ValueError(f"{field} readback failed")
+            for i, pos in enumerate((e.x, e.y)):
+                if pos is not None and abs(new["bounds"][i] - pos) > 0.01:
+                    raise ValueError("Position readback failed")
+            if key in moved and any(
+                i["code"] == "outside_page" and i["object"] == "/".join(key)
+                for i in after["issues"]
+            ):
+                raise ValueError("Outside page")
+        publish(file, output)
+    return {"mode": "file", "path": str(output.resolve()), "edited": len(edits), **summary(after)}
