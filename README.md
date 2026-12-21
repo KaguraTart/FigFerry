@@ -6,7 +6,7 @@
 
 ## 让智能体帮你安装
 
-把下面整段复制到 **WorkBuddy、豆包桌面版、DeepSeek Harness（DSH）** 或其他支持 MCP 的智能体里，无需改写提示词。
+把下面整段复制到 **Codex、Claude Code、WorkBuddy、豆包桌面版、DeepSeek Harness（DSH）** 或其他支持 MCP 的智能体里，无需改写提示词。
 
 ```text
 请在这台电脑上安装绘舟 FigFerry，并接入我正在使用的智能体。
