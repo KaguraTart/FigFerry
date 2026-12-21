@@ -19,6 +19,7 @@ from . import FONT
 from .assets import raster
 from .file_audit import arrow_info, elbow
 from .model import SITES, endpoints, ports
+from .routing import route
 
 KINDS = {
     "triangle": MSO_SHAPE.ISOSCELES_TRIANGLE,
@@ -61,7 +62,8 @@ def fontify(font, size, color, bold):
 def label(frame, n, text, header=False):
     frame.clear()
     frame.auto_size = MSO_AUTO_SIZE.NONE
-    frame.word_wrap = True
+    # The scene fixes all line breaks. Never let a host split a formula or a variable.
+    frame.word_wrap = False
     frame.vertical_anchor = MSO_ANCHOR.MIDDLE
     frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = Pt(0)
     for i, line in enumerate(text.split("\n")):
@@ -195,6 +197,93 @@ def render(scene, path, folder):
     path.write_bytes(serialize(scene, folder))
 
 
+def _sections(page, slide, terminals, nodes):
+    """Use bound, straight sections where the host would recompute a complex elbow."""
+    for edge in page.edges:
+        if edge.via:
+            path = route(page, edge, nodes)
+            if any(abs(path[0][axis] - path[-1][axis]) < 0.001 for axis in (0, 1)):
+                from .channels import stabilize
+
+                edge = stabilize(page, edge, nodes)
+        if not edge.waypoints:
+            yield edge
+            continue
+        source = edge.source
+        # A single tiny transparent port at each specified bend. Both neighbours
+        # use the same connection site, so dragging a bend keeps the path closed.
+        for index, (x, y) in enumerate(edge.waypoints):
+            key = f"joint:{index}:{edge.id}"
+            anchor = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Pt(x) - 1, Pt(y), 2, 2)
+            anchor.name = key
+            anchor.fill.background()
+            anchor.line.fill.background()
+            style = anchor._element.find(qn("p:style"))
+            if style is not None:
+                anchor._element.remove(style)
+            terminals[key] = anchor
+            yield edge.model_copy(
+                update={
+                    "id": f"leg:{index}:{edge.id}",
+                    "waypoints": None,
+                    "source": source,
+                    "target": key,
+                    "end": "top",
+                    "arrow": index == 0 and edge.arrow and edge.reverse,
+                }
+            )
+            source = key
+        yield edge.model_copy(
+            update={
+                "source": source,
+                "waypoints": None,
+                "arrow": edge.arrow and not edge.reverse,
+            }
+        )
+
+
+def _join_sections(cells):
+    """Recover each logical edge solely from the stored connections and their paths."""
+    index = {item["id"]: item for item in cells}
+    hidden = set()
+    for edge in cells:
+        if edge["kind"] != "edge" or ":" in edge["id"]:
+            continue
+        key = edge["id"]
+        if f"leg:0:{key}" not in index:
+            continue
+        route = []
+        source = None
+        first = index[f"leg:0:{key}"]
+        count = 0
+        while (leg := index.get(f"leg:{count}:{key}")) is not None:
+            tag = f"joint:{count}:{key}"
+            if (
+                tag not in index
+                or index[tag]["kind"] != "node"
+                or leg.get("target") != tag
+                or not leg.get("source")
+                or (source and leg["source"] != source)
+                or leg.get("direction") not in (("none", "reverse") if count == 0 else ("none",))
+                or len(leg.get("route", [])) != 2
+                or (route and math.dist(route[-1], leg["route"][0]) > 0.01)
+            ):
+                raise ValueError(f"Broken connector section: {key}/{count}")
+            route.extend(leg["route"][1:] if route else leg["route"])
+            hidden.update((tag, leg["id"]))
+            source = tag
+            count += 1
+        if (
+            edge["source"] != source
+            or len(edge["route"]) != 2
+            or math.dist(route[-1], edge["route"][0]) > 0.01
+        ):
+            raise ValueError(f"Disconnected final section: {key}")
+        edge.update(arrow_info(first["reverse"], edge["arrow"]))
+        edge.update(source=first["source"], route=[*route, edge["route"][-1]], sections=count + 1)
+    return [item for item in cells if item["id"] not in hidden]
+
+
 def serialize(scene, folder):
     prs = Presentation()
     prs.slide_width = Pt(scene.width)
@@ -223,8 +312,11 @@ def serialize(scene, folder):
         for key, group in groups.items():
             if key in used:
                 terminals[key] = group_anchor(group)
-        for e in page.edges:
-            a, b = ports(nodes[e.source], nodes[e.target], e)
+        sites = {e.id: ports(nodes[e.source], nodes[e.target], e) for e in page.edges}
+        for e in _sections(page, slide, terminals, nodes):
+            first, last = sites[e.id.split(":")[-1]]
+            a = first if e.source in nodes else "top"
+            b = last if e.target in nodes else "top"
             line = slide.shapes.add_connector(
                 MSO_CONNECTOR.ELBOW if e.bend or e.turn or e.via else MSO_CONNECTOR.STRAIGHT,
                 0,
@@ -237,7 +329,7 @@ def serialize(scene, folder):
             line.end_connect(terminals[e.target], list(SITES).index(b))
             # Ellipses have intermediate diagonal connection sites as well.
             for key, port, tag in ((e.source, a, "a:stCxn"), (e.target, b, "a:endCxn")):
-                if nodes[key].kind == "ellipse":
+                if key in nodes and nodes[key].kind == "ellipse":
                     line._element.find(".//" + qn(tag)).set("idx", str(2 * list(SITES).index(port)))
             style = line._element.find(qn("p:style"))
             if style is not None:
@@ -461,7 +553,7 @@ def inspect(path):
                     )
             obj["kind"] = kind
             cells.append(obj)
-        pages.append({"id": page_key(slide), "items": cells})
+        pages.append({"id": page_key(slide), "items": _join_sections(cells)})
     return {"width": prs.slide_width.pt, "height": prs.slide_height.pt, "pages": pages}
 
 

@@ -20,6 +20,8 @@ Use an unrotated rect, round, diamond, ellipse, text, table, image or a top-leve
 
 Preserve order from back to front. Edges go above nodes unless under names a top-level object. Set start and end to top, left, right or bottom. Choose one route option per edge. bend requests an elbow, turn makes a horizontal then vertical route, and via takes an absolute [x, y] point for a four-segment return path. The latter needs distinct endpoint x and y values. Set reverse to place the arrow on the source. head_size accepts sm, med or lg in PowerPoint.
 
+For a complex return path, set `waypoints` to the ordered list of absolute interior corners in points. Omit the two terminal sites. This mode is exclusive with bend, turn and via. It also works for aligned terminals. PowerPoint uses bound native segments joined at movable transparent ports. draw.io uses one edge with waypoints. Keep the whole edge including its arrow in the source inventory. Use the corrected scene when the router finds clearer channels.
+
 A shape accepts opacity between zero and one for its fill and rotation in degrees. For native tables, header_color controls the header lettering and grid_color sets the cell borders.
 
 Use a path node for a decorative polyline or polygon. Set points to [x, y] pairs in the local unit square. A fill closes the path. Stroke-only paths stay open. Use dashed for a dashed outline. Use native edges for logical connections that should follow a node. A round node accepts radius between 0 and 0.5 as a fraction of its shorter side.

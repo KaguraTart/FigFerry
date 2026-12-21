@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 import tempfile
 from collections import Counter
@@ -120,8 +121,16 @@ def verify(scene, data):
             if n.id not in items or (n.text and items[n.id].get("text") != n.text):
                 raise ValueError(f"Node failed readback: {n.id}")
         for e in p.edges:
-            if any(items[e.id].get(k) != getattr(e, k) for k in ("source", "target")):
+            if e.id not in items or any(
+                items[e.id].get(k) != getattr(e, k) for k in ("source", "target")
+            ):
                 raise ValueError(f"Invalid connection: {e.id}")
+            if e.waypoints:
+                saved = items[e.id].get("route", [])[1:-1]
+                if len(saved) != len(e.waypoints) or any(
+                    math.dist(a, b) > 0.01 for a, b in zip(saved, e.waypoints)
+                ):
+                    raise ValueError(f"Connector waypoints changed on readback: {e.id}")
             direction = "none" if not e.arrow else ("reverse" if e.reverse else "forward")
             if items[e.id].get("direction") != direction:
                 raise ValueError(f"Arrow direction changed on readback: {e.id}")

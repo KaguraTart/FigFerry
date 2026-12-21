@@ -129,9 +129,11 @@ def connections(page, nodes, routes):
     # Limit pair work on very dense diagrams. A partial audit can never authorize publication.
     work = 0
     seen = []
+    runs = {}
     panel_ids = routing.panels(page)
     for e in page.edges:
         path = routes[e.id]
+        runs[e.id] = list(routing.straight_runs(path))
         work += len(page.nodes) + len(seen)
         if work > 4_000_000:
             yield finding(
@@ -181,6 +183,16 @@ def connections(page, nodes, routes):
                     f"Unrelated paths cross at {hit[0]:.2f}, {hit[1]:.2f}",
                     "Route one connector in a separate lane.",
                     "No interior crossing remains.",
+                )
+            elif shared := routing.shared_lane(
+                runs[e.id], runs[other.id], (e.width + other.width) / 2
+            ):
+                yield finding(
+                    "connector_overlap",
+                    [e.id, other.id],
+                    f"Unrelated strokes overlap near {shared[0]:.2f}, {shared[1]:.2f}",
+                    "Separate parallel routes by at least half their combined stroke widths.",
+                    "Each unrelated arrow is independently visible.",
                 )
         seen.append(e)
 

@@ -22,6 +22,8 @@ def route(page: Page, edge: Edge, nodes=None) -> list[Point]:
     source, target = nodes[edge.source], nodes[edge.target]
     start, end = ports(source, target, edge)
     a, b = _site(source, start), _site(target, end)
+    if edge.waypoints:
+        return [a, *edge.waypoints, b]
     if edge.via:
         return [a, (edge.via[0], a[1]), edge.via, (b[0], edge.via[1]), b]
     if edge.turn:
@@ -271,7 +273,7 @@ def _choices(source, target, lanes, minimum):
             yield start, end, {"via": point}
 
 
-def _runs(points):
+def straight_runs(points):
     """Represent horizontal and vertical runs by their axis, offset and extent."""
     for a, b in pairwise(points):
         for axis in (0, 1):
@@ -279,6 +281,19 @@ def _runs(points):
                 start, end = sorted((a[1 - axis], b[1 - axis]))
                 if start != end:
                     yield axis, a[axis], start, end
+
+
+def shared_lane(first, second, separation):
+    """Find an interior run where parallel strokes obscure each other."""
+    for axis, offset, start, end in first:
+        for other, pos, lo, hi in second:
+            if axis != other or abs(offset - pos) >= separation:
+                continue
+            low, high = max(start, lo), min(end, hi)
+            if high - low > separation:
+                center = ((offset + pos) / 2, (low + high) / 2)
+                return center if axis == 0 else center[::-1]
+    return None
 
 
 def detour(page: Page, edge: Edge, width: float, height: float, *, rejected=()) -> Edge | None:
@@ -292,13 +307,16 @@ def detour(page: Page, edge: Edge, width: float, height: float, *, rejected=()) 
         if (edge.arrow or e.arrow) and {e.source, e.target}.isdisjoint((edge.source, edge.target))
     ]
 
+    runs = {e.id: list(straight_runs(path)) for e, path in others}
+
     def crosses(points):
+        legs = list(straight_runs(points))
         for e, other in others:
             if any(
                 crossing(a, b, c, d) is not None
                 for a, b in pairwise(points)
                 for c, d in pairwise(other)
-            ):
+            ) or shared_lane(legs, runs[e.id], (edge.width + e.width) / 2):
                 yield e
 
     objects = list(obstacles(page, edge, nodes))
@@ -312,21 +330,11 @@ def detour(page: Page, edge: Edge, width: float, height: float, *, rejected=()) 
     ):
         return None
 
-    occupied = [(*run, (e.width + edge.width) / 2) for e, points in others for run in _runs(points)]
-
-    def shares_lane(points):
-        # A strict crossing test alone would prefer merging unrelated arrows.
-        return any(
-            axis == other
-            and abs(offset - pos) < distance
-            and min(end, hi) - max(start, lo) > distance
-            for axis, offset, start, end in _runs(points)
-            for other, pos, lo, hi, distance in occupied
-        )
+    occupied = [(*run, (e.width + edge.width) / 2) for e, _ in others for run in runs[e.id]]
 
     gap = max(5.0, 2 * edge.width + 1.5)
     old_start, old_end = ports(source, target, edge)
-    base = edge.model_dump(exclude={"bend", "turn", "via", "start", "end"})
+    base = edge.model_dump(exclude={"bend", "turn", "via", "waypoints", "start", "end"})
     guides = [*blocked, *(nodes[key] for e in crossed for key in (e.source, e.target))]
     old_hits = {n.id for n in blocked if hits(original, n, -min(0.75, n.w / 4, n.h / 4))}
     old_crossings = {e.id for e in crossed}
@@ -393,7 +401,7 @@ def detour(page: Page, edge: Edge, width: float, height: float, *, rejected=()) 
                     len(crossings),
                     *cost,
                 )
-            if cost < score and not shares_lane(points):
+            if cost < score:
                 best, score = candidate, cost
         if best:
             return best

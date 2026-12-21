@@ -98,13 +98,14 @@ class Edge(Spec):
     bend: bool = False
     turn: bool = False
     via: tuple[float, float] | None = None
+    waypoints: list[tuple[float, float]] | None = Field(None, min_length=1, max_length=32)
     reverse: bool = False
     head_size: Literal["sm", "med", "lg"] = "med"
     under: Id | None = None
 
     @model_validator(mode="after")
     def routing(self):
-        if sum([self.bend, self.turn, self.via is not None]) > 1:
+        if sum([self.bend, self.turn, self.via is not None, self.waypoints is not None]) > 1:
             raise ValueError("Choose a single connector route")
         return self
 
@@ -205,7 +206,8 @@ class Scene(Spec):
                     if min(x, y) < 0 or x + w > self.width + 0.001 or y + h > self.height + 0.001:
                         raise ValueError(f"Review bounds outside canvas on {page.id}")
             for e in page.edges:
-                if e.via and not (0 <= e.via[0] <= self.width and 0 <= e.via[1] <= self.height):
+                guides = [e.via] if e.via else (e.waypoints or [])
+                if any(not (0 <= x <= self.width and 0 <= y <= self.height) for x, y in guides):
                     raise ValueError(f"Outside canvas: {page.id}/{e.id}")
             for n in page.nodes:
                 if (

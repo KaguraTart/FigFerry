@@ -309,3 +309,91 @@ def findings(page: Page, width: float, height: float) -> list[dict]:
                 f"Adjacent gaps differ by at most {2 * ALIGNMENT_TOLERANCE} pt.",
             )
     return issues
+
+
+def place_captions(page, canvas):
+    """Free crowded labels without moving grouped parts, anchored frames or connection sites."""
+    from . import routing
+    from .model import endpoints
+
+    pins = {k for e in page.edges for k in (e.source, e.target)}
+    if page.review:
+        pins.update(page.review.bounds)
+    movable = {
+        n.id: n
+        for n in page.nodes
+        if n.kind == "text"
+        and n.text.strip()
+        and not (n.rotation or n.group or n.fill or n.stroke)
+        and n.id not in pins
+    }
+    if not movable:
+        return []
+    issues = findings(page, *canvas)
+    pairs = [f["objects"] for f in issues if f["code"] in ("text_collision", "text_overflow")]
+    if not pairs:
+        return []
+    nodes = endpoints(page)
+    paths = [routing.route(page, e, nodes) for e in page.edges]
+    panels = routing.panels(page)
+    changed = []
+
+    def overlaps(frame, other):
+        return (
+            frame.x < other.x + other.w
+            and frame.x + frame.w > other.x
+            and frame.y < other.y + other.h
+            and frame.y + frame.h > other.y
+        )
+
+    for pair in pairs[:80]:
+        for key in reversed(pair):
+            if key not in movable:
+                continue
+            n = movable[key]
+            w, h = text_size(n.text, n.size, n.bold)
+            if len(pair) > 1 and not overlaps(nodes[pair[0]], nodes[pair[1]]):
+                break
+            frame = n.model_copy(update={"w": max(n.w, w + 1), "h": max(n.h, h + 1)})
+            x = n.x + {"left": 0, "center": 0.5, "right": 1}[n.align] * (n.w - frame.w)
+            y = n.y + (n.h - frame.h) / 2
+            obstacles = [
+                m
+                for m in page.nodes
+                if m is not n
+                and m.id not in panels
+                and not (m.kind == "path" and not m.fill)
+                and not (not m.text and routing._contains(m, n))
+            ]
+            # The nearest clear edge in each cardinal direction is a candidate.
+            options = {(x, y)}
+            for m in obstacles:
+                if overlaps(n, m):
+                    options.update(
+                        [
+                            (x, m.y - frame.h - 1),
+                            (x, m.y + m.h + 1),
+                            (m.x - frame.w - 1, y),
+                            (m.x + m.w + 1, y),
+                        ]
+                    )
+            for left, top in sorted(options, key=lambda v: (math.dist(v, (x, y)), v)):
+                if (
+                    min(left, top) < 0
+                    or left + frame.w > canvas[0]
+                    or top + frame.h > canvas[1]
+                    or math.dist((left, top), (x, y)) > min(28, 1.8 * n.size)
+                ):
+                    continue
+                frame.x, frame.y = left, top
+                if any(overlaps(frame, m) for m in obstacles) or any(
+                    routing.hits(p, frame, 0.5) and not routing.hits(p, n, 0.5) for p in paths
+                ):
+                    continue
+                n.x, n.y, n.w, n.h = left, top, frame.w, frame.h
+                changed.append(("place_caption", key))
+                del movable[key]
+                break
+            if key not in movable:
+                break
+    return changed

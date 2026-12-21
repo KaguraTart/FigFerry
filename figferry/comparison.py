@@ -78,7 +78,7 @@ def same_aspect(image, canvas):
 def missing_leg(image, points, edge, canvas):
     """Check long explicit guide runs for Office rerouting in the actual rendered image."""
     sx, sy = image.width / canvas[0], image.height / canvas[1]
-    if not edge.via or edge.width * min(sx, sy) < 0.8:
+    if not (edge.via or edge.waypoints) or edge.width * min(sx, sy) < 0.8:
         return None
     rgb = tuple(bytes.fromhex(edge.color[1:]))
     pixels = image.load()
@@ -87,12 +87,13 @@ def missing_leg(image, points, edge, canvas):
         if dist(a, b) < max(18, edge.width * 8):
             continue
         votes = 0
+        steep = abs(a[0] - b[0]) * sx < abs(a[1] - b[1]) * sy
         samples = min(120, max(30, round(dist(a, b) * min(sx, sy))))
         for i in range(samples):
             t = (i + 0.5) / samples
             x, y = round((a[0] + (b[0] - a[0]) * t) * sx), round((a[1] + (b[1] - a[1]) * t) * sy)
             for delta in range(-margin, margin + 1):
-                px, py = (x + delta, y) if a[0] == b[0] else (x, y + delta)
+                px, py = (x + delta, y) if steep else (x, y + delta)
                 if (
                     0 <= px < image.width
                     and 0 <= py < image.height

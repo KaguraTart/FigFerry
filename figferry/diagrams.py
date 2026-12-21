@@ -11,6 +11,7 @@ from . import FONT
 from .assets import raster
 from .file_audit import arrow_info, elbow
 from .model import SITES, endpoints, ports
+from .routing import route
 
 SCALE = 4 / 3
 LIMIT = 48 * 1024 * 1024
@@ -217,11 +218,8 @@ def render(scene, path, folder):
                 style=st,
             )
             geo = ET.SubElement(edge, "mxGeometry", relative="1", **{"as": "geometry"})
-            if e.via or e.turn:
-                s, t = nodes[e.source], nodes[e.target]
-                sy = s.y + s.h * SITES[a][1]
-                tx = t.x + t.w * SITES[b][0]
-                waypoints = [(e.via[0], sy), e.via, (tx, e.via[1])] if e.via else [(tx, sy)]
+            if e.via or e.turn or e.waypoints:
+                waypoints = route(p, e, nodes)[1:-1]
                 points = ET.SubElement(geo, "Array", **{"as": "points"})
                 for x, y in waypoints:
                     ET.SubElement(points, "mxPoint", x=px(x), y=px(y))

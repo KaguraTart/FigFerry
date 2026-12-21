@@ -4,8 +4,8 @@ import hashlib
 import tempfile
 from pathlib import Path
 
-from . import comparison, core, layout, review, routing
-from .model import Scene
+from . import channels, comparison, core, layout, review, routing
+from .model import Scene, endpoints
 
 MAX_REPAIRS = 3
 
@@ -59,12 +59,39 @@ def _fix_page(page, findings, canvas, rejected):
         if fixed := layout.fit(n):
             n.size = fixed.size
             changed.append(("text_overflow", n.id))
-    for j, e in enumerate(page.edges):
-        if e.id in reroute and (
-            fixed := routing.detour(page, e, *canvas, rejected=rejected.get((page.id, e.id), ()))
-        ):
-            page.edges[j] = fixed
-            changed.append(("reroute", e.id))
+    if any(f["code"] in ("text_collision", "text_overflow") for f in findings):
+        changed.extend(layout.place_captions(page, canvas))
+    if reroute:
+        nodes = endpoints(page)
+        for _ in range(2):
+            for j, e in enumerate(page.edges):
+                if e.id not in reroute:
+                    continue
+                if (page.id, e.id) in rejected and (e.via or e.bend or e.turn):
+                    page.edges[j] = channels.stabilize(page, e, nodes)
+                elif fixed := routing.detour(
+                    page, e, *canvas, rejected=rejected.get((page.id, e.id), ())
+                ):
+                    page.edges[j] = fixed
+            paths = {e.id: routing.route(page, e, nodes) for e in page.edges}
+            reroute = {
+                key
+                for issue in review.connections(page, nodes, paths)
+                for key in issue["objects"]
+                if key in edges
+            }
+            if not reroute:
+                break
+        joint = channels.solve(page, canvas, reroute)
+        for j, e in enumerate(page.edges):
+            candidate = joint.get(e.id, e)
+            if candidate != edges[e.id]:
+                page.edges[j] = (
+                    candidate
+                    if edges[e.id].via and candidate.via
+                    else channels.stabilize(page, candidate, nodes)
+                )
+                changed.append(("reroute", e.id))
     return [{"page": page.id, "operation": op, "object": key} for op, key in changed]
 
 
