@@ -18,7 +18,7 @@ HOSTS = {
 }
 
 
-def config(host, workspace, powerpoint=False):
+def config(host, workspace, powerpoint=False, default_format=None):
     args = [
         "-I",
         "-m",
@@ -31,6 +31,8 @@ def config(host, workspace, powerpoint=False):
     ]
     if powerpoint:
         args.append("--powerpoint")
+    if default_format:
+        args.extend(["--format", default_format])
     server = {"command": sys.executable, "args": args}
     if host == "opencode":
         return {
@@ -68,14 +70,16 @@ def config(host, workspace, powerpoint=False):
     return {"mcpServers": {"figferry": server}}
 
 
-def bundle(target, workspace, powerpoint=False):
+def bundle(target, workspace, powerpoint=False, default_format=None):
     target = Path(target)
     target.mkdir(parents=True, exist_ok=False)
     for host, name in HOSTS.items():
         folder = target / host
         shutil.copytree(Path(__file__).parent / "skills", folder / "skills")
         (folder / name).write_text(
-            json.dumps(config(host, workspace, powerpoint), ensure_ascii=False, indent=2),
+            json.dumps(
+                config(host, workspace, powerpoint, default_format), ensure_ascii=False, indent=2
+            ),
             encoding="utf-8",
         )
     return {"folder": str(target.absolute()), "templates": list(HOSTS)}

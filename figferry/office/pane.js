@@ -12,11 +12,19 @@ const translations = {
   "复制指令": "Copy request",
   "撤回": "Cancel",
   "怎样连接智能体？": "How do I connect an agent?",
-  "请在智能体中发送下方提示。接收开启后，在上方选择对应会话。": "Send this prompt to the agent, then choose its session above.",
-  "请用绘舟持续调用 powerpoint_receive 等待我的请求。领取后核对文稿和页面，按要求修改，用 powerpoint_reply 回复并释放控制权。": "Keep calling FigFerry powerpoint_receive for my requests. Check the presentation and slide first, make the requested change, reply with powerpoint_reply and release control.",
+  "将下方提示发给目标智能体。核对收件方名称后即可发送。": "Send the prompt below to your agent. Check the recipient shown beside Send.",
+  "请用绘舟查询窗格，核对目标文稿并调用 powerpoint_inspect 读取当前页，再持续调用 powerpoint_receive 等待我的请求。领取后核对文稿和页面，按要求修改，用 powerpoint_reply 回复并释放控制权。": "List the FigFerry panes, verify the target deck and call powerpoint_inspect. Then keep calling powerpoint_receive for my requests. Check the presentation and slide first, make the requested change, reply with powerpoint_reply and release control.",
   "复制接收提示": "Copy listening prompt",
-  "发送会将指令、文稿名、页标识和会话标识交给选中的智能体。宿主可能将内容交给模型服务。": "The selected agent receives your message, filename, slide ID and session ID. Its host may share them with its model provider.",
-  "选择智能体": "Choose agent",
+  "发送会将指令、文稿名、页标识和会话标识交给发送按钮旁显示的智能体。宿主可能将内容交给模型服务。": "The agent shown beside Send receives your message, filename, slide ID and session ID. Its host may share them with its model provider.",
+  "PowerPoint 已连接": "PowerPoint connected",
+  "等待智能体连接": "Waiting for an agent",
+  "请在智能体中启用绘舟并读取当前页。": "Enable FigFerry in your agent and ask it to inspect this slide.",
+  "已连接至": "Connected to",
+  "当前文稿": "This presentation",
+  "请让目标智能体读取当前页。": "Ask the intended agent to inspect this slide.",
+  "多个智能体在线，请先读取当前页": "Multiple agents online. Inspect this slide first.",
+  "发送给": "Send to",
+  "尚未开启收件": "Listening is off",
   "例如，将标题改为“航迹规划”": "For example, change the title to Flight planning",
   "等待智能体接入": "Waiting for an agent",
   "等待领取": "Queued",
@@ -29,10 +37,6 @@ const translations = {
   "发送失败，请核对页面和接收状态": "Send failed. Check the slide and receiver.",
   "请求已过期或已撤回": "Expired or cancelled",
   "请先恢复接收": "Resume to send a request",
-  "接收方已离线，请重新选择": "Agent offline. Choose another session.",
-  "请在上方选择智能体": "Select an agent above",
-  "指令只发给所选会话": "Sent only to this session",
-  "正在等待接收": "Ready to send",
   "暂未连接": "Offline",
   "上一页的请求": "Request from another slide",
   "绘舟 · FigFerry": "FigFerry",
@@ -95,60 +99,75 @@ let lang = "zh";
 try { lang = localStorage.getItem("figferry.language") || (/^en/i.test(navigator.language)?"en":"zh"); } catch {}
 const tr = label => lang==="en" ? (translations[label] || label) : label;
 const display={indicator:"正在核对窗口",state:"等待 Office.js",hint:"请保持任务窗格打开。",last:"尚未执行操作",time:null};
-let agents=[], task=null, online=false, sending=false, note="", noticeTimer;
-let lastMenu="";
+let connected=[], currentAgent=null, recipient=null, task=null, online=false, sending=false, note="", noticeTimer;
+const names = new Map(Object.entries({
+  "workbuddy":"WorkBuddy","dsh":"DSH","dsh-headless":"DSH","opencode":"OpenCode",
+  "kimi":"Kimi","minimax":"MiniMax","qoder":"Qoder","claude":"Claude"
+}));
+function agentName(id){
+  const name=id.replace(/-[0-9a-f]{6}$/i,"");
+  if(name.toLowerCase()==="doubao")return lang==="en"?"Doubao":"豆包";
+  return names.get(name.toLowerCase()) || name.replace(/^[a-z]/,c=>c.toUpperCase());
+}
+function distinguish(id){
+  const name=agentName(id);
+  return connected.some(other=>other!==id && agentName(other)===name)?name+" · "+id.slice(-6):name;
+}
+function connection(){
+  if(!online || display.state!=="等待绘图指令")return;
+  const active=connected.length>0;
+  $("state").textContent=active
+    ? (lang==="en"?tr("已连接至"):"已连接")+" "+connected.map(distinguish).join(lang==="en"?", ":"、")
+    : tr("等待智能体连接");
+  let hint=tr("等待绘图指令");
+  if(!active)hint=tr("请在智能体中启用绘舟并读取当前页。");
+  else if(!currentAgent)hint=tr("请让目标智能体读取当前页。");
+  else if(connected.length>1)hint=tr("当前文稿")+" · "+distinguish(currentAgent);
+  $("hint").textContent=hint;
+}
 const states={queued:"等待领取",received:"已领取",answered:"已回复"};
 function notice(text){
   note=text;clearTimeout(noticeTimer);chat();
   noticeTimer=setTimeout(()=>{note="";chat();},4000);
 }
 function chat(){
-  const select=$("agent");
-  const signature=JSON.stringify([lang,agents]);
-  if(signature!==lastMenu){
-    const previous=select.value;
-    select.replaceChildren(new Option("MCP · "+tr("选择智能体"),""));
-    for(const a of agents){
-      select.add(new Option("MCP · "+a.label,a.id));
-    }
-    select.value=agents.some(a=>a.id===previous)?previous:"";
-    lastMenu=signature;
-  }
+  connection();
   const busy=task && task.state!=="answered";
   const ready=online && !paused && !!brief.page;
   $("prompt").placeholder=tr("例如，将标题改为“航迹规划”");
-  $("send").disabled=!!(sending||busy||!ready||!select.value||!$("prompt").value.trim());
+  $("send").disabled=!!(sending||busy||!ready||!recipient||!$("prompt").value.trim());
   $("cancel").hidden=!task||task.state!=="queued";
   $("cancel").disabled=sending;
-  select.disabled=!!(busy||sending);
   $("thread").hidden=!task;
   $("question").textContent=task?task.text:"";
   $("answer").textContent=task?.answer||"";
-  let status=select.value?"指令只发给所选会话":agents.length?"请在上方选择智能体":"等待智能体接入";
+  let status=recipient?"发送给":currentAgent?"尚未开启收件":connected.length?"多个智能体在线，请先读取当前页":"等待智能体接入";
   if(!online)status="暂未连接";
   if(paused)status="请先恢复接收";
-  if(task)status=states[task.state];
-  if(task && task.page!==brief.page)status="上一页的请求";
+  const showTask=task && (busy || !$("prompt").value.trim());
+  if(showTask)status=states[task.state];
+  if(showTask && task.page!==brief.page)status="上一页的请求";
   if(sending)status="发送中…";
-  $("delivery").textContent=note?tr(note):tr(status)+(task?" · "+task.agent:"");
+  const target=showTask?task.agent:(ready && !sending?currentAgent:null);
+  $("delivery").textContent=note?tr(note):tr(status)+(target?" · "+distinguish(target):"");
 }
 function refreshMail(data){
-  if(!data.agents)return;
+  if(!Array.isArray(data.connected))return;
   const previous=task;
-  agents=data.agents;task=data.request||null;
+  connected=data.connected;currentAgent=data.current;recipient=data.recipient;task=data.request||null;
   if(previous && !task && previous.state!=="answered")notice("请求已过期或已撤回");
   chat();
 }
 async function transmit(cancel){
   if(sending || (!cancel && $("send").disabled))return;
   const text=$("prompt").value.trim();
-  const selected=$("agent").value;
+  const selected=recipient;
   const page=brief.page;
   sending=true;chat();
   try{
     if(!cancel){
       await PowerPoint.run(async ctx=>{await current(ctx);});
-      if(!page || page!==brief.page || paused)throw Error("page");
+      if(!page || page!==brief.page || selected!==recipient || paused)throw Error("page");
     }
     const response=await post("/message",cancel?{cancel:task.id}:{page,document:brief.document,agent:selected,text});
     refreshMail(response);
@@ -169,7 +188,6 @@ async function copyText(selector){
     notice(document.execCommand("copy")?"已复制":"请手动复制所选文字");
   }
 }
-$("agent").onchange=chat;
 $("prompt").oninput=chat;
 $("send").onclick=()=>transmit(false);
 $("cancel").onclick=()=>transmit(true);
@@ -177,12 +195,12 @@ $("copy").onclick=()=>copyText("prompt");
 $("copyPair").onclick=()=>copyText("pairHint");
 
 function paint(){
-  chat();
   document.documentElement.lang=lang==="en"?"en":"zh-CN";
   document.title=tr("绘舟 · FigFerry");
   $("language").value=lang;
   for(const node of document.querySelectorAll("[data-label]"))node.textContent=tr(node.dataset.label);
   for(const id of ["indicator","state","hint","last"])$(id).textContent=tr(display[id]);
+  chat();
   if(display.time)$("last").textContent+=" · "+display.time.toLocaleTimeString(document.documentElement.lang);
   $("toggle").textContent=tr(paused?"恢复接收":"暂停接收");
   if(brief.document) $("doc").textContent=tr(brief.document);
@@ -196,7 +214,7 @@ $("language").onchange=event=>{
 function show(ok, state, hint){
   online=ok;
   document.body.dataset.active=ok?"yes":"no";
-  Object.assign(display,{indicator:ok?"已连接":"尚未连接",state,hint});
+  Object.assign(display,{indicator:ok?"PowerPoint 已连接":"尚未连接",state,hint});
   paint();
 }
 paint();
@@ -322,7 +340,7 @@ async function start(info){
       let result;
       try{
         if(paused)throw Error(tr("绘舟已暂停。"));
-        $("caller").textContent=command.client || tr("本机");
+        $("caller").textContent=command.client ? distinguish(command.client) : tr("本机");
         display.state="正在执行";paint();
         const data=await execute(command);
         result={ok:true,backend:"officejs-context-sync",...data};
@@ -331,7 +349,9 @@ async function start(info){
         result={error:String(e.message||e)+" "+String(e.debugInfo?.errorLocation||"")};
         display.last=result.error;display.time=null;paint();
       }
-      await post("/finish",{id,result});
+      const update=await post("/finish",{id,result});
+      if(!sending)refreshMail(update);
+      if(!paused)show(true,"等待绘图指令","已核对当前窗口，切换页面后请重新检查。");
     }catch(e){show(false,"等待本机服务",String(e.message||e));await wait(2600);}
   }
 }

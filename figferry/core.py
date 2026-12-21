@@ -7,6 +7,7 @@ import os
 import tempfile
 from collections import Counter
 from pathlib import Path
+from typing import Literal, get_args
 
 from . import FONT, diagrams, slides
 from .model import Edit, Scene
@@ -120,28 +121,45 @@ def verify(scene, data):
                 raise ValueError(f"Invalid connection: {e.id}")
 
 
-def create(scene: Scene, base, formats=("pptx", "drawio"), folder="."):
+Target = Literal["pptx", "drawio", "wps"]
+TARGETS = get_args(Target)
+
+
+def output_path(base, formats=None, *, default="pptx"):
+    """Resolve the one destination before creating any files or directories."""
     base = Path(base)
-    if not formats or len(formats) != len(set(formats)) or set(formats) - {"pptx", "drawio"}:
-        raise ValueError("Choose pptx, drawio or both")
-    outputs = [base.parent / (base.name + "." + fmt) for fmt in formats]
-    if any(p.exists() for p in outputs):
-        raise FileExistsError("Choose a new output stem")
-    base.parent.mkdir(parents=True, exist_ok=True)
-    results = []
-    with tempfile.TemporaryDirectory(dir=base.parent) as tmp:
-        for path in outputs:
-            file = Path(tmp) / path.name
-            backend(path).render(scene, file, folder)
-            report = inspect(file)
-            verify(scene, report)
-            results.append({"path": str(path.resolve()), **summary(report)})
-        for i, path in enumerate(outputs):
-            try:
-                publish(Path(tmp) / path.name, path)
-            except OSError as exc:
-                raise OSError(f"{exc}. Already published: {outputs[:i]}") from exc
-    return {"mode": "file", "outputs": results}
+    if not base.name or base.name in ("..", "."):
+        raise ValueError("Choose a file name")
+    # Older callers can still supply a one-element list.
+    if formats is not None and not isinstance(formats, str):
+        if not isinstance(formats, (tuple, list)) or len(formats) != 1:
+            raise ValueError("Choose exactly one target: pptx, drawio or wps")
+        formats = formats[0]
+    suffix = base.suffix.lower()
+    explicit = suffix in (".pptx", ".drawio")
+    target = formats if formats is not None else (suffix[1:] if explicit else default)
+    if target not in TARGETS:
+        raise ValueError("Choose exactly one target: pptx, drawio or wps")
+    extension = ".drawio" if target == "drawio" else ".pptx"
+    if explicit:
+        if suffix != extension:
+            raise ValueError("File extension conflicts with the selected target")
+        return base
+    return base.with_name(base.name + extension)
+
+
+def create(scene: Scene, base, formats=None, folder=".", *, default="pptx"):
+    path = output_path(base, formats, default=default)
+    if path.exists():
+        raise FileExistsError("Choose a new output file")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        file = Path(tmp) / path.name
+        backend(path).render(scene, file, folder)
+        report = inspect(file)
+        verify(scene, report)
+        publish(file, path)
+    return {"mode": "file", "outputs": [{"path": str(path.resolve()), **summary(report)}]}
 
 
 def modify(source, output, edits: list[Edit], expected: str):

@@ -43,6 +43,7 @@ def main():
     p.add_argument("--y", type=float)
     for field in ("cert", "key", "source"):
         p.add_argument("--" + field, type=Path)
+    p.add_argument("--scene", type=Path, help="Insert a single-page scene directly into PowerPoint")
     p.add_argument("--install", action="store_true")
     p.add_argument(
         "--upgrade", action="store_true", help="Update a matching paired FigFerry manifest"
@@ -58,6 +59,9 @@ def main():
         p = sub.add_parser(action)
         p.add_argument("--workspace", type=Path, default=Path.cwd())
         p.add_argument("--powerpoint", action="store_true")
+        p.add_argument(
+            "--format", choices=core.TARGETS, help="Default creation target (default: pptx)"
+        )
         if action == "serve":
             p.add_argument("--client")
             p.add_argument("--transport", choices=("stdio", "streamable-http"), default="stdio")
@@ -74,10 +78,8 @@ def main():
         else:
             p.add_argument("labels", nargs="+")
             p.add_argument("--vertical", action="store_true")
-        p.add_argument(
-            "-o", "--output", required=True, type=Path, help="New file stem without extension"
-        )
-        p.add_argument("--format", choices=["pptx", "drawio", "both"], default="both")
+        p.add_argument("-o", "--output", required=True, type=Path, help="New file name or stem")
+        p.add_argument("--format", choices=core.TARGETS, help="One target (default: pptx)")
     for action in ("inspect", "edit", "preview"):
         p = sub.add_parser(action)
         p.add_argument("source", type=Path)
@@ -103,11 +105,17 @@ def main():
                 args.impress_pipe,
                 args.impress_document,
                 args.powerpoint,
+                args.format or "pptx",
             )
         from .server import serve
 
         return serve(
-            args.workspace, args.client, args.impress_pipe, args.impress_document, args.powerpoint
+            args.workspace,
+            args.client,
+            args.impress_pipe,
+            args.impress_document,
+            args.powerpoint,
+            args.format or "pptx",
         )
     try:
         result = execute(args)
@@ -124,6 +132,8 @@ def execute(args):
         from .office import bridge, client
 
         op = args.operation
+        if args.scene and (op != "insert" or args.source or args.output):
+            raise ValueError("Use --scene only with office insert, without --source or --output")
         if op == "starter":
             from .office.starter import starter
 
@@ -150,6 +160,10 @@ def execute(args):
                     session=args.session,
                     revision=args.revision,
                     source=args.source,
+                    scene=Scene.model_validate_json(args.scene.read_bytes())
+                    if args.scene
+                    else None,
+                    folder=args.scene.parent if args.scene else None,
                     shape_id=args.id,
                     text=args.text,
                     width=args.width,
@@ -161,13 +175,14 @@ def execute(args):
     if task == "schema":
         return Scene.model_json_schema()
     if task == "config":
-        return config(args.host, args.workspace, args.powerpoint)
+        return config(args.host, args.workspace, args.powerpoint, args.format)
     if task == "bundle":
-        return bundle(args.folder, args.workspace, args.powerpoint)
+        return bundle(args.folder, args.workspace, args.powerpoint, args.format)
     if task == "doctor":
         return {
             "version": __version__,
             "python": sys.version.split()[0],
+            "default_format": "pptx",
             "file_formats": ["pptx", "drawio"],
             "renderers": {n: find(n) for n in ("soffice", "drawio", "pdftoppm")},
             "font": font_status(),
@@ -204,14 +219,13 @@ def execute(args):
                 return core.modify(
                     args.source, args.output, [item], args.sha256 or core.digest(args.source)
                 )
-            formats = ("pptx", "drawio") if args.format == "both" else (args.format,)
             if task == "create":
                 return core.create(
                     Scene.model_validate_json(args.scene.read_bytes()),
                     args.output,
-                    formats,
+                    args.format,
                     args.scene.parent,
                 )
-            return core.create(flow(args.labels, args.vertical), args.output, formats)
+            return core.create(flow(args.labels, args.vertical), args.output, args.format)
     finally:
         ctrl.close()

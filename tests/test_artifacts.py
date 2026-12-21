@@ -18,7 +18,7 @@ FORMATS = ["pptx", "drawio"]
 def test_bound_flow(tmp_path, fmt):
     data = flow(["任务输入", "任务分配", "航迹规划"])
     data.pages.append(data.pages[0].model_copy(update={"id": "second"}, deep=True))
-    core.create(data, tmp_path / "a")
+    core.create(data, tmp_path / "a", fmt)
     src = tmp_path / f"a.{fmt}"
     page = core.inspect(src)
     items = page["pages"][0]["items"]
@@ -53,7 +53,7 @@ def test_invalid(tmp_path):
         Scene(pages=[Page(id="a", nodes=[Node(id="a", x=-1, y=0, w=10, h=20)])])
     (tmp_path / "a.drawio").write_bytes(b"keep")
     with pytest.raises(FileExistsError):
-        core.create(flow(["x"]), tmp_path / "a")
+        core.create(flow(["x"]), tmp_path / "a.drawio")
     assert not (tmp_path / "a.pptx").exists()
     assert (tmp_path / "a.drawio").read_bytes() == b"keep"
 
@@ -94,7 +94,8 @@ def test_table_chart_group_crop(tmp_path):
         Node(id="bb", group="legend", x=580, text="B", **common),
     ]
     scene = Scene(pages=[Page(id="data", nodes=nodes)])
-    core.create(scene, tmp_path / "s", folder=tmp_path)
+    for fmt in FORMATS:
+        core.create(scene, tmp_path / "s", fmt, folder=tmp_path)
     with ZipFile(tmp_path / "s.pptx") as z:
         assert b"<a:tbl>" in z.read("ppt/slides/slide1.xml")
         assert b"Microsoft YaHei" in z.read("ppt/charts/chart1.xml")
@@ -108,9 +109,10 @@ def test_table_chart_group_crop(tmp_path):
     assert not (tmp_path / "bad.pptx").exists()
 
 
-def test_uav(tmp_path):
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_uav(tmp_path, fmt):
     scene = Scene.model_validate_json(Path("examples/uav.json").read_bytes())
-    results = core.create(scene, tmp_path / "uav")["outputs"]
+    results = core.create(scene, tmp_path / "uav", fmt)["outputs"]
     assert all(r["items"] == 66 and not r["issues"] for r in results)
 
 

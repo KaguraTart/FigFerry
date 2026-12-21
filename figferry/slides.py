@@ -190,6 +190,10 @@ def group_anchor(group):
 
 
 def render(scene, path, folder):
+    path.write_bytes(serialize(scene, folder))
+
+
+def serialize(scene, folder):
     prs = Presentation()
     prs.slide_width = Pt(scene.width)
     prs.slide_height = Pt(scene.height)
@@ -267,14 +271,14 @@ def render(scene, path, folder):
 
     stream = BytesIO()
     prs.save(stream)
-    path.write_bytes(normalized(stream.getvalue()))
+    return normalized(stream.getvalue())
 
 
 def load(path):
     with ZipFile(path) as z:
         if sum(x.file_size for x in z.infolist()) > 256_000_000:
             raise ValueError("Uncompressed presentation exceeds 256 MB")
-    return Presentation(str(path))
+    return Presentation(path if isinstance(path, BytesIO) else str(path))
 
 
 def walk(shapes):

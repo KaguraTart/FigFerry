@@ -51,7 +51,8 @@ def test_stdio(tmp_path):
             ).isError
             assert "create_figure" in [t.name for t in (await a.list_tools()).tools]
             result = await a.call_tool("create_flow", {"labels": ["A", "B"], "output_stem": "test"})
-            assert not result.isError and len(result.structuredContent["outputs"]) == 2
+            assert not result.isError and len(result.structuredContent["outputs"]) == 1
+            assert (tmp_path / "test.pptx").is_file() and not (tmp_path / "test.drawio").exists()
             assert (
                 await b.call_tool("create_flow", {"labels": ["A"], "output_stem": "blocked"})
             ).isError

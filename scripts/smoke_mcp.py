@@ -5,16 +5,16 @@ import asyncio
 import base64
 import json
 import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 
-async def smoke(root, formats):
-    root = root.resolve()
-    root.mkdir(parents=True, exist_ok=False)
+async def smoke(root, fmt):
     scene = json.loads(
         (Path(__file__).resolve().parents[1] / "examples/uav.json").read_text(encoding="utf-8")
     )
@@ -33,7 +33,8 @@ async def smoke(root, formats):
             raise RuntimeError(f"{name} failed: {result.content[0].text}")
         if name == "render_preview":
             image = next(b for b in result.content if b.type == "image")
-            assert base64.b64decode(image.data) == (root / args["output"]).read_bytes()
+            assert base64.b64decode(image.data).startswith(b"\x89PNG")
+            assert "path" not in result.structuredContent
         return result.structuredContent
 
     async with (
@@ -46,42 +47,43 @@ async def smoke(root, formats):
         await editor.initialize()
         print(info.serverInfo.name, info.serverInfo.version)
         result = await call(
-            author, "create_figure", scene=scene, output_stem="original", formats=formats
+            author, "create_figure", scene=scene, output_stem="original", format=fmt
         )
-        assert all(item["items"] == 66 for item in result["outputs"])
+        assert len(result["outputs"]) == 1 and result["outputs"][0]["items"] == 66
+        assert list(root.glob("original.*")) == [root / ("original." + fmt)]
         assert (await editor.call_tool("control", {"action": "acquire"})).isError
         await call(editor, "control", action="takeover")
         assert (await author.call_tool("control", {"action": "acquire"})).isError
-        for fmt in formats:
-            doc, target = "original." + fmt, "edited." + fmt
-            report = await call(editor, "inspect_figure", path=doc)
-            change = {"page": "uav", "id": "assignment", "text": "任务匹配"}
-            await call(
-                editor,
-                "edit_figure",
-                path=doc,
-                output=target,
-                edits=[change],
-                sha256=report["sha256"],
-            )
-            updated = await call(editor, "inspect_figure", path=target)
-            assert not updated["issue_count"] and updated["items"] == 66
-            assert [b["id"] for a, b in zip(report["objects"], updated["objects"]) if a != b] == [
-                "assignment"
-            ]
-            preview = await call(
-                editor, "render_preview", path=target, output=fmt + ".png", include_image=True
-            )
-            assert preview["image_attached"] and preview["size"] == [1920, 1080]
-            print(fmt, preview["renderer"], preview["size"], preview["font"])
+        doc, target = "original." + fmt, "edited." + fmt
+        report = await call(editor, "inspect_figure", path=doc)
+        change = {"page": "uav", "id": "assignment", "text": "任务匹配"}
+        await call(
+            editor,
+            "edit_figure",
+            path=doc,
+            output=target,
+            edits=[change],
+            sha256=report["sha256"],
+        )
+        updated = await call(editor, "inspect_figure", path=target)
+        assert not updated["issue_count"] and updated["items"] == 66
+        assert [b["id"] for a, b in zip(report["objects"], updated["objects"]) if a != b] == [
+            "assignment"
+        ]
+        preview = await call(editor, "render_preview", path=target, include_image=True)
+        assert preview["image_attached"] and preview["size"] == [1920, 1080]
+        print(fmt, preview["renderer"], preview["size"], preview["font"])
         await call(editor, "control", action="release")
+        assert not list(root.glob("*.png"))
+        return root / target
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("directory", type=Path)
-    parser.add_argument("--format", choices=("pptx", "drawio", "both"), default="both")
+    parser.add_argument("--format", choices=("pptx", "drawio"), default="pptx")
     args = parser.parse_args()
-    asyncio.run(
-        smoke(args.directory, ["pptx", "drawio"] if args.format == "both" else [args.format])
-    )
+    args.directory.mkdir(parents=True, exist_ok=False)
+    with tempfile.TemporaryDirectory() as folder:
+        result = asyncio.run(smoke(Path(folder).resolve(), args.format))
+        shutil.copyfile(result, args.directory / result.name)

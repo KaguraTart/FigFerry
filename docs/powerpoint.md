@@ -54,10 +54,14 @@ figferry bundle clients-live --workspace output --powerpoint
 | `powerpoint_move` | 提供 session、revision、shape_id 和以点为单位的 x、y，移动顶层对象并读回位置 |
 | `powerpoint_receive` | 注册当前智能体，等待 0 到 40 秒，领取一条来自窗格的指令。等待期间不占写权限 |
 | `powerpoint_reply` | 用 request_id、text 回复本会话已领取的指令 |
-| `powerpoint_insert` | 在选中页之后插入一张原生幻灯片，切到新页并核对顶层对象数 |
-| `powerpoint_snapshot` | 选择 preview 或 export，保存当前页 PNG 或独立单页 PPTX |
+| `powerpoint_insert` | 传单页 `scene` 直接插入可编辑对象，或传 `path` 使用现有单页 PPTX。插在选中页之后，切到新页并核对对象数 |
+| `powerpoint_snapshot` | 省略 `output` 时只检查当前页，可用 `include_image=true` 内联预览。单独要求导出时再传 `output` 并指定 `preview` 或 `export` |
+
+窗格的「PowerPoint 已连接」表示已与本机服务通信。启用实时工具的客户端列出工具或发起调用后，窗格自动显示名称。名称取自启动参数 `--client` 或客户端报告的名称。多个会话可同时接入，发送按钮旁标明唯一收件方。要切换，请先让原智能体释放控制，再让目标智能体读取此页并调用 `powerpoint_receive`。无法确定收件方时发送按钮保持禁用。
 
 [窗格收发说明](../README.md#直接在-powerpoint-窗格发送修改要求)包括监听提示、收件状态和过期时间。修改前先调用 `control` 获取写权限，结束时释放。多端共用同一用户状态目录。文稿、页序、当前页与顶层对象的几何和可见标签参与版本检查。组内细节与部分格式变动无法靠这个检查识别。切换、重连、写入或交接后请重新读取。写入超时时先检查当前页和总页数，避免重复插入。
+
+命令行也可以使用 `figferry office insert --scene examples/uav.json --session "$SESSION" --revision "$REVISION"`，其中两个值来自刚才的检查。场景在内存中转成一页原生对象，不产生中间 PPTX。
 
 实时插入和改字只修改打开的文稿。请在 PowerPoint 中保存。单页导出不会保存其余页。插入时 PowerPoint 按目的文稿尺寸缩放，需保持原始比例时可单独创建保留尺寸的工作副本。
 

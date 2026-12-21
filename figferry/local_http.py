@@ -3,13 +3,11 @@
 import os
 import secrets
 import stat
-import threading
-import weakref
 
 from starlette.datastructures import Headers
 from starlette.responses import PlainTextResponse
 
-from .lease import Control, home
+from .lease import home
 
 PORT = 17647
 HOST = "127.0.0.1"
@@ -77,42 +75,15 @@ class LocalOnly:
         await self.app(scope, receive, send)
 
 
-class SessionControls:
-    """Distinct MCP sessions on one HTTP endpoint must not share the writer lease."""
-
-    def __init__(self, client):
-        self.client = client or "HTTP"
-        self.controls = weakref.WeakKeyDictionary()
-        self.lock = threading.Lock()
-
-    def current(self):
-        session = self.mcp.get_context().request_context.session
-        with self.lock:
-            if session not in self.controls:
-                control = Control(self.client)
-                self.controls[session] = control
-                weakref.finalize(session, control.close)
-            return self.controls[session]
-
-    @property
-    def label(self):
-        return self.current().label
-
-    def action(self, op="status"):
-        return self.current().action(op)
-
-    def writing(self):
-        return self.current().writing()
-
-
-def serve_http(workspace, client, pipe, document, powerpoint):
+def serve_http(workspace, client, pipe, document, powerpoint, default_format="pptx"):
     import uvicorn
 
-    from .server import build
+    from .server import SessionControls, build
 
-    controls = SessionControls(client)
-    controls.mcp = build(workspace, controls, pipe, document, powerpoint)
-    app = LocalOnly(controls.mcp.streamable_http_app(), authorization())
+    mcp = build(
+        workspace, SessionControls(client, powerpoint), pipe, document, powerpoint, default_format
+    )
+    app = LocalOnly(mcp.streamable_http_app(), authorization())
     uvicorn.run(
         app,
         host=HOST,

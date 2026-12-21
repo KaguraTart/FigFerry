@@ -11,6 +11,7 @@ Copy the whole prompt into **WorkBuddy, Doubao Desktop, DeepSeek Harness (DSH)**
 ```text
 Please install FigFerry on this computer and connect it to the agent I am using.
 Get the project from https://github.com/KaguraTart/FigFerry.
+Use PowerPoint unless I select draw.io or WPS during setup or in a specific request.
 
 Identify my operating system, current client and installed drawing applications.
 Use the repository README to choose a compatible setup. Complete the steps you
@@ -19,8 +20,8 @@ Skill if supported. Keep my other settings intact. On a Mac with PowerPoint,
 check and configure the live add-in as well.
 
 Call FigFerry status, then use create_flow to draw Input, Assignment and Review.
-Check that the PPTX and draw.io files each have two bound connectors. Report
-the file paths and release control. If you cannot operate this computer or a step
+Keep one editable file only, normally a PPTX. Verify the two bound connectors.
+Leave no previews, scripts or scene files. Report the path and release control. If you cannot operate this computer or a step
 needs my input, give me the exact menus, field values or commands for my setup
 and explain how to verify the result.
 ```
@@ -37,7 +38,16 @@ Agents with local command access can perform the installation. Chat-only clients
 
 ## Draw with FigFerry
 
-FigFerry 0.1.0a3 includes a local MCP server, a Skill and a command-line tool. Your host provides language and vision capabilities. FigFerry builds editable objects, connects shapes, checks saved files and renders previews. It needs no separate model key.
+**One request produces one result.** PowerPoint is the default. A specific request overrides the target selected at setup. Drafts and review images are temporary.
+
+| Request | Result |
+| --- | --- |
+| Draw a research workflow | One editable `.pptx` |
+| Draw in this open PowerPoint presentation | One editable slide inserted after the selected slide. Save the presentation yourself. No separate files |
+| Use draw.io | One `.drawio` |
+| Use WPS Presentation | One compatible `.pptx` |
+
+FigFerry 0.1.0a4 includes a local MCP server, a Skill and a command-line tool. Your host provides language and vision capabilities. FigFerry builds editable objects, connects shapes, checks saved files and renders previews. It needs no separate model key.
 
 - **Reconstruct a figure.** Give a vision-enabled host the original reference. Measure its aspect ratio and region boundaries. Build editable shapes and labels, inspect each region and compare rendered previews. Use small, documented crops for photographic or textured details.
 - **Revise a figure.** Call `inspect_figure` for page and object IDs and the SHA-256 digest. Use `edit_figure` to change text, colors or positions, then inspect the new file. Move groups by their top-level ID.
@@ -51,7 +61,7 @@ Open the workflow and drag the middle dot on the flight path to see both adjacen
 
 To generate a fresh test figure, send your agent this request.
 
-> Call FigFerry status. Report the workspace and font. Use create_flow for Input, Assignment and Review. Choose a unique filename, inspect both files for two bound connectors, export a PNG and release control.
+> Call FigFerry status. Report the workspace and font. Use create_flow for Input, Assignment and Review. Choose a unique filename, verify two bound connectors, keep a single file and release control.
 
 ## Choose a workflow
 
@@ -60,18 +70,18 @@ To generate a fresh test figure, send your agent this request.
 | Create or revise a presentation | Python and FigFerry | A new PPTX, editable in PowerPoint or WPS Presentation |
 | Work on the current slide | Mac PowerPoint and the local add-in | Inspect, move, relabel, insert and export through Office.js |
 | Create a diagram | Python and FigFerry | An editable draw.io file, opened separately in the editor |
-| Preview a file | LibreOffice for PPTX, draw.io Desktop for diagrams | A PNG and renderer details |
+| Preview a file | LibreOffice for PPTX, draw.io Desktop for diagrams | A temporary review image and renderer details |
 | Connect an agent | A compatible MCP host | stdio by default, authenticated local Streamable HTTP as an option |
 
 File edits create separate copies. Changes do not propagate between applications. Live support for WPS and draw.io is unavailable. Linux supports file generation and an [experimental Impress connection](docs/impress.md).
 
 ## Send a request from the PowerPoint pane
 
-1. In your agent, use the following prompt. The same workflow is available under “How do I connect an agent?” in the pane.
+1. “PowerPoint connected” refers to the local pane connection. An agent with live access appears by name when it lists or calls tools. In your chosen agent, use the following prompt. The same workflow is available under “How do I connect an agent?” in the pane.
 
-> Keep calling FigFerry powerpoint_receive for up to 30 seconds at a time. After receiving a request, check its session, document and slide. Inspect again before editing. Verify the change, reply with powerpoint_reply using the received id, and release control. Stop writing if the page changed.
+> List FigFerry panes, confirm the target presentation and call powerpoint_inspect. Keep calling powerpoint_receive for up to 30 seconds at a time. After receiving a request, check its session, document and slide. Inspect again before editing. Verify the change, reply with powerpoint_reply using the received id, and release control. Stop writing if the page changed.
 
-2. Choose that session in the pane's MCP selector, enter an instruction and click Send. Sessions appear only after registering through the receive tool. Suffixes distinguish sessions belonging to the same host.
+2. Check the recipient beside Send, type your instruction and click Send. With multiple agents online, the pane identifies the session working on this presentation. Short suffixes distinguish duplicate names. To switch, release control in the first agent and have the next one inspect this slide and listen. Sending stays disabled until there is a single identified listener for the request.
 3. A queued message can be cancelled. Received means a client collected it. Answered means it submitted a reply. Check the actual slide and save your work. Pausing stops new drawing commands. Stop ongoing tasks in the host. If the agent stops polling, use Copy request to move the text to your chat.
 4. A request contains your text, filename, slide ID and pane session ID. One request is retained per pane in local service memory. Queued requests expire after five minutes. Received requests and replies expire after ten minutes. Restarting the service clears the inbox. Hosts may store their own conversation history.
 
@@ -116,11 +126,15 @@ figferry doctor
 ```sh
 figferry flow Input Allocation Planning -o output/route
 figferry inspect output/route.pptx
-figferry edit output/route.drawio --page flow --id step2 --y 130 --text Matching -o output/moved.drawio
-figferry create examples/uav.json -o output/uav
 ```
 
-Open both route files and drag the middle node. Check both endpoints. Use a fresh output name each time. To standardize fonts in an existing presentation, run `figferry font input.pptx -o output/yahei.pptx`.
+Open `output/route.pptx` and drag the middle node. Check both endpoints. Use a fresh output name each time. To standardize fonts in an existing presentation, run `figferry font input.pptx -o output/yahei.pptx`.
+
+#### Choose a target
+
+- **At setup**, add `--format drawio` or `--format wps` to `serve`, `config` or `bundle`. For example, run `figferry config workbuddy --workspace output --format drawio`, merge the generated settings, reconnect and check `status.default_format`. Omit the option for PowerPoint. The separate `--powerpoint` switch enables live tools.
+- **For one request**, pass a single `format` to `create_flow` or `create_figure`. Choose `pptx`, `drawio` or `wps`. CLI commands `flow` and `create` accept `--format`. You can also specify a file extension. Conflicting formats fail before any file is written.
+- **For review**, call `render_preview` with a draft `scene` or a file `path`. Omit `output`. To share an inline image with the host, set `include_image=true`. For live work, pass a single-page `scene` directly to `powerpoint_insert`. Review with `powerpoint_snapshot` and omit `output`.
 
 ### Set up your editor
 
@@ -155,7 +169,7 @@ figferry office inspect
 #### WPS Presentation
 
 1. Install [WPS Office](https://www.wps.com/) with Presentation. You need no Office.js manifest or macro.
-2. Export a PPTX through FigFerry, then use File → Open in WPS to load `output/route.pptx`.
+2. Ask for WPS explicitly or run `figferry flow Input Assignment Review --format wps -o output/route`, then use File → Open in WPS to load `output/route.pptx`.
 3. Edit a label, drag a node and check the connectors. Save a new PPTX and reopen it to check layout, groups and fonts. Compatibility depends on your WPS version. Live control and a full WPS round trip have not been verified.
 4. Return the saved file to the configured workspace and inspect its new digest before requesting more edits.
 
@@ -163,11 +177,11 @@ figferry office inspect
 
 1. Install [draw.io Desktop](https://github.com/jgraph/drawio-desktop/releases) and [LibreOffice](https://www.libreoffice.org/download/download-libreoffice/). On macOS, place the apps in Applications.
 2. Check `figferry doctor`. If detection fails, set `FIGFERRY_DRAWIO` and `FIGFERRY_SOFFICE` to actual executables in the agent environment. Typical Mac paths are `/Applications/draw.io.app/Contents/MacOS/draw.io` and `/Applications/LibreOffice.app/Contents/MacOS/soffice`.
-3. Choose File → Open in draw.io and select `output/route.drawio`. Test the connectors, edit a label and save. Reopen any file generated by a subsequent agent call.
+3. Only for draw.io, run the commands below. Choose File → Open in draw.io and select `output/route.drawio`. Test the connectors, edit a label and save. Reopen any file generated by a subsequent agent call.
 
 ```sh
-figferry preview output/route.pptx -o output/route.png
-figferry preview output/route.drawio -o output/route-diagram.png
+figferry flow Input Allocation Planning --format drawio -o output/route
+figferry inspect output/route.drawio
 ```
 
 All editable text uses **Microsoft YaHei**, including English, tables and charts. Fonts are not bundled. Set `FIGFERRY_FONT_DIR` to a licensed local directory with `msyh.ttc` and `msyhbd.ttc` if necessary. Inspect renderer evidence and the PNG for substitutions and clipping.

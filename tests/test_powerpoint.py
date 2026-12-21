@@ -142,7 +142,8 @@ def test_path_is_native_and_bounded(tmp_path):
         fill="#117B56",
         points=[(0, 0), (1, 0.5), (0, 1)],
     )
-    core.create(Scene(pages=[Page(id="main", nodes=[n])]), tmp_path / "vector")
+    for fmt in ("pptx", "drawio"):
+        core.create(Scene(pages=[Page(id="main", nodes=[n])]), tmp_path / "vector", fmt)
     with ZipFile(tmp_path / "vector.pptx") as z:
         assert b"custGeom" in z.read("ppt/slides/slide1.xml")
         assert not any(n.startswith("ppt/media") for n in z.namelist())

@@ -11,13 +11,15 @@
 ```text
 请在这台电脑上安装绘舟 FigFerry，并接入我正在使用的智能体。
 请从 https://github.com/KaguraTart/FigFerry 获取项目。
+默认用 PowerPoint。只有我在初始化或本次任务中指定 draw.io 或 WPS 时才切换。
 
 先识别操作系统、当前客户端和已安装的绘图软件，按仓库 README 选择接入方式。
 请直接完成能执行的步骤，复用已有安装，配置 MCP 和客户端支持的 Skill，
 保留其他配置。若使用 Mac 版 PowerPoint，请检查并配置绘舟实时加载项。
 
 安装后调用绘舟的 status，再用 create_flow 生成“输入、分配、复核”三节点图。
-检查 PPTX 和 draw.io 文件是否各有两条绑定连线，告诉我文件位置并释放控制权。
+只保留一个成品，默认是 PPTX。检查两条连接线是否绑定，告诉我文件位置并释放控制权。
+不要保存预览、脚本、场景 JSON 或其他中间文件。
 如果无法操作本机，或某一步需要我完成，请给出适合我的系统和客户端的
 具体菜单路径、填写内容或可复制的命令，并说明如何验证。
 ```
@@ -34,6 +36,15 @@
 
 ## 用绘舟画图
 
+**一次只交付一个结果。** 默认生成一份可编辑的 PowerPoint 文件。初始化时可以设定其他目标，本次任务中明确指定的目标优先。检查用的预览和草稿自动清理。
+
+| 你对智能体说 | 交付结果 |
+| --- | --- |
+| 帮我画一张技术路线图 | 一个 `.pptx` |
+| 画进已打开的这份 PowerPoint | 在选中页后插入一页可编辑图形，原文稿由你保存，不另存文件 |
+| 用 draw.io 画这张图 | 一个 `.drawio` |
+| 用 WPS 演示打开 | 一个兼容 WPS 的 `.pptx` |
+
 绘舟提供本地 MCP 服务、Skill 和命令行工具。智能体理解文字和图片，绘舟生成对象、绑定连接线、检查文件并导出预览。无需为绘舟单独配置模型密钥。
 
 - **复刻**　向支持图片输入的智能体提供原图。先量取比例和各区边界，再分区重建、检查和渲染。仅给照片、复杂纹理等小块位图，并记录原因。
@@ -48,7 +59,7 @@
 
 想从零画一张测试图，可以把这段话发给智能体。
 
-> 请调用绘舟 status，输出工作区和字体。用 create_flow 生成“输入、分配、复核”三个节点，文件名带当前时间。分别检查 PPTX 和 draw.io 的两条连线，生成 PNG。最后释放控制权。
+> 请调用绘舟 status，输出工作区和字体。用 create_flow 生成“输入、分配、复核”三个节点，文件名带当前时间。检查两条连线是否绑定，只保留一个成品。最后释放控制权。
 
 ## 选择工作方式
 
@@ -60,15 +71,15 @@
 | 导出 PPTX 预览 | LibreOffice，或已连接的 PowerPoint | 后台预览用 LibreOffice，当前页快照由 PowerPoint 导出 |
 | 连接智能体 | 下面任一支持 MCP 的客户端 | 默认 stdio，另提供需要凭据的本机 Streamable HTTP |
 
-当前版本为 **0.1.0a3 开发预览**。PowerPoint、WPS 和 draw.io 的文件各自保存，修改不会双向同步。WPS 和 draw.io 暂无绘舟实时插件。Linux 支持后台文件生成，另有[实验性 Impress 实时连接](docs/impress.md)。
+当前版本为 **0.1.0a4 开发预览**。WPS 和 draw.io 暂无绘舟实时插件。Linux 支持后台文件生成，另有[实验性 Impress 实时连接](docs/impress.md)。
 
 ## 直接在 PowerPoint 窗格发送修改要求
 
-1. 开启绘舟窗格。在选定智能体的对话中发送下方提示。也可展开「怎样连接智能体？」复制接收提示。
+1. 开启绘舟窗格。「PowerPoint 已连接」表示文稿已接入本机服务。支持实时操作的智能体获取工具列表或调用工具后，窗格会显示名称，例如「已连接 WorkBuddy」。在想使用的智能体中发送下方提示。也可展开「怎样连接智能体？」复制接收提示。
 
-> 请持续调用绘舟的 powerpoint_receive 等待我的请求，每次最多等 30 秒。收到后核对 session、文稿和当前页，重新 inspect，按要求完成并复核。用 powerpoint_reply 携带收到的 id 回复，最后释放控制权。页面变化时先停止写入并说明。
+> 请先用绘舟查询窗格，核对目标文稿，调用 powerpoint_inspect 读取当前页。持续调用 powerpoint_receive 等待我的请求，每次最多等 30 秒。收到后核对 session、文稿和当前页，重新 inspect，按要求完成并复核。用 powerpoint_reply 携带收到的 id 回复，最后释放控制权。页面变化时先停止写入并说明。
 
-2. 在窗格的 MCP 下拉框选中对应会话，输入要求，例如「把标题改为航迹规划」，点击「发送」。只有主动调用接收工具的会话会出现在列表中。相同客户端的不同会话有不同后缀。
+2. 核对「发送给」旁的智能体名称，输入要求，例如「把标题改为航迹规划」，点击「发送」。多个智能体在线时，窗格优先显示正在操作这份文稿的会话，同名会话以短编号区分。要切换收件方，先让原智能体释放控制，再让目标智能体读取当前页并开启收件。收件方不明确或尚未开启收件时，发送按钮保持禁用。
 3. 「等待领取」可以撤回。「已领取」表示客户端取到请求，「已回复」表示客户端提交了回复。请核对修改结果并保存。暂停接收会停止新绘图命令，已领取的任务仍需在宿主中停止。客户端停止轮询后，窗格不能主动唤醒它，可以用「复制指令」手动交接。
 4. 提交的信息含指令、会话和页面标识、文稿名。每个窗格同一时间保留一个请求。排队 5 分钟后过期，领取或回复后保留 10 分钟。消息暂存在本机服务内存，服务重启即清除。宿主可以另存对话或把内容发送给模型服务。
 
@@ -113,11 +124,15 @@ figferry doctor
 ```sh
 figferry flow 任务输入 任务分配 航迹规划 -o output/route
 figferry inspect output/route.pptx
-figferry edit output/route.drawio --page flow --id step2 --y 130 --text 联合分配 -o output/moved.drawio
-figferry create examples/uav.json -o output/uav
 ```
 
-打开 `output/route.pptx` 和 `output/route.drawio`，分别拖动中间节点，核对两条线的端点。每次生成请选新文件名。绘舟只向新路径写入，输入文件保持原样。若需全篇统一已有 PPTX 的字体，可用 `figferry font input.pptx -o output/yahei.pptx`。
+打开 `output/route.pptx`，拖动中间节点，核对两条线的端点。每次生成请选新文件名。绘舟只向新路径写入，输入文件保持原样。若需全篇统一已有 PPTX 的字体，可用 `figferry font input.pptx -o output/yahei.pptx`。
+
+#### 指定绘图目标
+
+- **初始化**　`serve`、`config` 和 `bundle` 均可加 `--format drawio` 或 `--format wps`，如 `figferry config workbuddy --workspace output --format drawio`。将生成的配置合入客户端，重连后检查 `status.default_format`。保留默认 PowerPoint 时省略此参数。`--powerpoint` 只负责开启实时工具。
+- **单次指定**　`create_flow` 和 `create_figure` 接受一个 `format`，可选 `pptx`、`drawio` 或 `wps`。命令行的 `create` 和 `flow` 使用 `--format`。直接给出扩展名也可选定文件类型。格式冲突或同时请求两个格式时，绘舟会在写入前报错。
+- **预览**　用 `render_preview` 传入草稿 `scene` 或成品 `path`，省略 `output`。需要让智能体看图时加 `include_image=true`。实时插页时直接把单页 `scene` 传给 `powerpoint_insert`，无需在目录里生成 PPTX。实时预览用 `powerpoint_snapshot`，同样省略 `output`。
 
 ### 安装到绘图软件
 
@@ -146,12 +161,12 @@ figferry office status
 figferry office inspect
 ```
 
-5. 生成智能体配置时添加 `--powerpoint`。窗格顶部的「中文 / English」即时切换并记住偏好，图中文字保持原文。实时修改请在 PowerPoint 中保存。当前页快照和整份文稿分开保存。普通导出文件不含自动加载请求。
+5. 生成智能体配置时添加 `--powerpoint`。窗格顶部的「中文 / English」即时切换并记住偏好，图中文字保持原文。实时修改请在 PowerPoint 中保存。需要单独导出时才指定文件名。普通导出文件不含自动加载请求。
 
 #### WPS 演示
 
 1. 安装 [WPS Office](https://www.wps.com/)，启用演示组件。无需复制 PowerPoint 的 XML 或安装宏。
-2. 让智能体用文件模式输出 `.pptx`。在 WPS 演示中选择「文件 → 打开」，选中例如 `output/route.pptx`。
+2. 明确告诉智能体使用 WPS，或执行 `figferry flow 输入 分配 复核 --format wps -o output/route`。在 WPS 演示中选择「文件 → 打开」，选中例如 `output/route.pptx`。
 3. 试改文字、拖动中间节点，检查组合、表格与折线。另存时保留 `.pptx`，重新打开检查。修改前备份已有文稿。若出现错位，先核对微软雅黑和页面尺寸。
 4. 在智能体中继续修改时，把保存后的文件放入工作区，重新 inspect 获取新摘要。WPS 的窗口、拖动行为和往返保存效果仍需在目标版本验证。
 
@@ -159,11 +174,11 @@ figferry office inspect
 
 1. 安装 [draw.io Desktop](https://github.com/jgraph/drawio-desktop/releases) 与 [LibreOffice](https://www.libreoffice.org/download/download-libreoffice/)。macOS 可把应用拖进「应用程序」。使用网页版手动打开文件时，请先确认材料允许交给网页处理。
 2. 运行 `figferry doctor`。找不到程序时，在启动智能体的环境中把 `FIGFERRY_DRAWIO` 和 `FIGFERRY_SOFFICE` 指向两个实际可执行文件。Mac 常用路径为 `/Applications/draw.io.app/Contents/MacOS/draw.io` 和 `/Applications/LibreOffice.app/Contents/MacOS/soffice`。
-3. 选择「文件 → 打开」加载 `output/route.drawio`，移动节点、双击标签，保存后重新读回。后台预览用下面的命令。
+3. 仅在选择 draw.io 时执行下方命令。选择「文件 → 打开」加载 `output/route.drawio`，移动节点、双击标签，保存后重新读回。
 
 ```sh
-figferry preview output/route.pptx -o output/route.png
-figferry preview output/route.drawio -o output/route-diagram.png
+figferry flow 任务输入 任务分配 航迹规划 --format drawio -o output/route
+figferry inspect output/route.drawio
 ```
 
 文件中的可编辑文字统一指定 **微软雅黑 Microsoft YaHei**，包括中英文、表格和图表。项目不分发字体。可以用 `FIGFERRY_FONT_DIR` 指向本机合法取得的 `msyh.ttc` 和 `msyhbd.ttc` 所在目录。缺字体时不同软件可能替换显示。先检查预览报告里的实际字体，再检查图像本身。

@@ -14,7 +14,8 @@ from figferry.model import Edge, Edit, Node, Page, Scene
 from figferry.office import bridge, client
 
 
-def test_exclusive_delivery_and_stale_pages():
+def test_exclusive_delivery_and_stale_pages(monkeypatch):
+    monkeypatch.setattr(bridge, "pane_clients", lambda: ({"one", "other"}, None))
     broker = bridge.Broker()
     sid = "demo-session-01"
     brief = {"document": "A.pptx", "page": "42"}
@@ -106,8 +107,8 @@ def test_native_group_anchors(tmp_path):
             )
         ]
     )
-    core.create(scene, tmp_path / "initial")
     for suffix in ("pptx", "drawio"):
+        core.create(scene, tmp_path / "initial", suffix)
         before = tmp_path / f"initial.{suffix}"
         after = tmp_path / f"edited.{suffix}"
         core.modify(before, after, [Edit(page="P", id="card", x=95, y=73)], core.digest(before))
@@ -135,4 +136,5 @@ def test_move_and_manifest():
     assets = Path(bridge.STATIC)
     assert ElementTree.parse(assets / "manifest.xml").findtext("{*}ProviderName") == "KaguraTart"
     source = (assets / "pane.html").read_text(encoding="utf-8")
+    assert 'id="agent"' not in source and "agent-select" not in source
     assert 'id="language"' in source and 'id="prompt"' in source and "作者：KaguraTart" in source

@@ -61,13 +61,15 @@ def test_documented_sample(tmp_path):
     ref = Path("figferry/skills/figferry/references/scene.md").read_text(encoding="utf-8")
     scene = Scene.model_validate(json.loads(re.findall(r"```json\s+(.*?)```", ref, re.S)[0]))
     result = core.create(scene, tmp_path / "scene")
-    assert len(result["outputs"]) == 2
+    assert len(result["outputs"]) == 1
+    assert [x.name for x in tmp_path.iterdir()] == ["scene.pptx"]
     for item in result["outputs"]:
         assert item["items"] == 3 and not item["issues"]
 
 
 def test_overwriting_existing_file(tmp_path):
     core.create(flow(["a", "b"]), tmp_path / "a")
+    core.create(flow(["a", "b"]), tmp_path / "a.drawio")
     src = tmp_path / "a.pptx"
     digest = core.digest(src)
     with pytest.raises(FileExistsError):

@@ -9,7 +9,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from ..lease import home
+from ..lease import home, pane_clients
 from .inbox import Inbox
 
 STATIC = Path(__file__).parent
@@ -109,12 +109,15 @@ class Broker:
         self.cond = threading.Condition()
         self.panes = {}
         self.jobs = {}
-        self.inbox = Inbox()
+        self.inbox = Inbox(pane_clients)
 
     def active(self):
         now = time.monotonic()
         with self.cond:
-            self.panes = {k: v for k, v in self.panes.items() if now - v[0] < 16 or k in self.jobs}
+            for key, (seen, _) in list(self.panes.items()):
+                if now - seen >= 16 and key not in self.jobs:
+                    del self.panes[key]
+                    self.inbox.forget(key)
             return [
                 {"session": s, **data} for s, (seen, data) in self.panes.items() if now - seen < 16
             ]
@@ -173,9 +176,17 @@ class Broker:
             job = self.jobs.get(body["session"])
             if not job or not job["sent"] or job["id"] != body["id"] or "result" in job:
                 raise ValueError("Expired operation")
-            job["result"] = body["result"]
+            result = body["result"]
+            if (
+                isinstance(result, dict)
+                and result.get("ok") is True
+                and result.get("session") == body["session"]
+                and result.get("backend") == "officejs-context-sync"
+            ):
+                self.inbox.contact(body["session"], job["payload"].get("client"))
+            job["result"] = result
             self.cond.notify_all()
-            return {"ok": True}
+            return {"ok": True, **self.inbox.view(body["session"])}
 
 
 class Handler(BaseHTTPRequestHandler):

@@ -12,7 +12,9 @@ def message(value):
 
 
 class Inbox:
-    def __init__(self):
+    def __init__(self, registry):
+        self.registry = registry
+        self.contacts = {}
         self.cond = threading.Condition()
         self.listeners = {}
         self.pending = {}
@@ -22,12 +24,35 @@ class Inbox:
         self.listeners = {k: v for k, v in self.listeners.items() if v["until"] > now}
         self.pending = {k: v for k, v in self.pending.items() if v["until"] > now}
 
+    def contact(self, sid, label):
+        """Keep the order of verified operations separate for each pane."""
+        if label:
+            with self.cond:
+                previous = self.contacts.get(sid, [])
+                self.contacts[sid] = [label, *(x for x in previous if x != label)][:64]
+
+    def forget(self, sid):
+        with self.cond:
+            self.contacts.pop(sid, None)
+
     def view(self, sid):
         with self.cond:
             self.expire()
+            online, writer = self.registry()
+            ready = online.intersection(self.listeners)
+            recent = [x for x in self.contacts.get(sid, []) if x in online]
+            # A second reader cannot redirect a message from this pane's writer.
+            current = writer if writer in recent else next(iter(recent), None)
+            if not current and len(ready) == 1:
+                current = next(iter(ready))
+            if not current and len(online) == 1:
+                current = next(iter(online))
             task = self.pending.get(sid)
             return {
-                "agents": [{"id": i, "label": r["label"]} for i, r in self.listeners.items()],
+                "connected": sorted(online),
+                "current": current,
+                "recipient": current if current in ready else None,
+                "agents": [{"id": i, "label": i} for i in sorted(ready)],
                 "request": {k: task[k] for k in ("id", "agent", "state", "answer", "page", "text")}
                 if task
                 else None,
@@ -49,10 +74,10 @@ class Inbox:
                 ):
                     raise ValueError("Slide changed")
                 agent = data.get("agent")
-                if agent not in self.listeners:
-                    raise ValueError("Agent offline")
                 if item and item["state"] != "answered":
                     raise ValueError("Wait for the current request or cancel it first")
+                if not agent or agent != self.view(sid)["recipient"]:
+                    raise ValueError("Agent offline or changed. Verify the recipient first.")
                 self.pending[sid] = {
                     "id": secrets.token_hex(16),
                     "session": sid,
@@ -91,7 +116,7 @@ class Inbox:
             wait = msg.get("wait", 0)
             if not isinstance(wait, int) or not 0 <= wait <= 40:
                 raise ValueError("Use 0 to 40 seconds")
-            self.listeners[label] = {"label": label, "until": time.monotonic() + wait + 120}
+            self.listeners[label] = {"until": time.monotonic() + wait + 120}
 
             def next_request():
                 self.expire()
@@ -107,6 +132,7 @@ class Inbox:
             task = self.cond.wait_for(next_request, timeout=wait)
             if task:
                 task.update(state="received", until=time.monotonic() + 600)
+                self.contact(task["session"], label)
             return {
                 "client": label,
                 "request": {k: task[k] for k in ("id", "session", "document", "page", "text")}
