@@ -19,7 +19,9 @@ class Spec(BaseModel):
 
 class Node(Spec):
     id: Id
-    kind: Literal["rect", "round", "ellipse", "diamond", "text", "table", "bar", "image"] = "round"
+    kind: Literal[
+        "rect", "round", "ellipse", "diamond", "text", "table", "bar", "image", "path"
+    ] = "round"
     x: float
     y: float
     w: Length
@@ -37,9 +39,21 @@ class Node(Spec):
     values: dict[str, float] | None = None
     image: str | None = None
     reason: str | None = None
+    points: list[tuple[float, float]] | None = Field(None, min_length=2, max_length=4096)
+    dashed: bool = False
+    radius: float | None = Field(None, ge=0, le=0.5)
 
     @model_validator(mode="after")
     def valid(self):
+        if self.radius is not None and self.kind != "round":
+            raise ValueError("Radius is a fraction of the shorter rounded rectangle side")
+        if self.kind == "path":
+            if not self.points or not (self.stroke or self.fill) or self.text:
+                raise ValueError("Paths need points and a stroke or fill. Use a separate label.")
+            if self.fill and len(self.points) < 3:
+                raise ValueError("Filled paths need at least three points")
+            if any(not 0 <= v <= 1 for xy in self.points for v in xy):
+                raise ValueError("Use normalized path coordinates in [0, 1]")
         if self.kind == "table" and (
             not self.cells or not self.cells[0] or len(set(map(len, self.cells))) != 1
         ):
@@ -58,6 +72,7 @@ class Node(Spec):
             ("values", "bar"),
             ("image", "image"),
             ("reason", "image"),
+            ("points", "path"),
         ]:
             if getattr(self, field) is not None and self.kind != kind:
                 raise ValueError(f"{field} belongs on a {kind} node")
@@ -93,7 +108,7 @@ class Page(Spec):
             if edge.source not in nodes or edge.target not in nodes or edge.source == edge.target:
                 raise ValueError(f"Invalid endpoint on {self.id}/{edge.id}")
             for key in [edge.source, edge.target]:
-                if nodes[key].kind in ("table", "bar", "image") or nodes[key].group:
+                if nodes[key].kind in ("table", "bar", "image", "path") or nodes[key].group:
                     raise ValueError(f"Bind {edge.id} to an ungrouped shape instead of {key}")
         return self
 

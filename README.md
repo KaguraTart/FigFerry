@@ -16,7 +16,9 @@ FigFerry is an open-source MCP service and Skill for editable scientific figures
 - **复刻**　由能看图的智能体识别布局和文字，按区域提交几何对象，再对照实际渲染检查。照片等局部素材需要单独提供裁剪文件和理由。
 - **修改**　读取已有文件，按页面和对象标识改文字、底色、字色和位置，另存后检查其他对象。复杂富文本和分组内移动有保护限制。
 
-当前为 **0.1.0a1 开发预览**。核心生成两种独立的可编辑工作副本。模型和读图来自已有智能体，绘舟无需额外的模型密钥。Linux 用户还可在[隔离窗口中试用 Impress 实时改字](docs/impress.md)。
+当前为 **0.1.0a2 开发预览**。核心生成两种独立的可编辑工作副本。模型和读图来自已有智能体，绘舟无需额外的模型密钥。Linux 用户还可在[隔离窗口中试用 Impress 实时改字](docs/impress.md)。
+
+Mac 用户可以通过[绘舟 PowerPoint 加载项](docs/powerpoint.md)查看当前页、改字、插入可编辑页面，直接从 PowerPoint 导出 PNG 和单页 PPTX。已用 DeepSeek Harness、Claude Code、WorkBuddy 和 OpenCode 的命令行入口验证绘图和实时接力。
 
 ## 五分钟试用
 
@@ -66,6 +68,7 @@ figferry bundle clients --workspace output
 |---|---|---|
 | 文本和常用形状 | 原生文本框、自选图形 | 原生节点 |
 | 连线 | 绑定形状连接点 | 绑定源和目标单元格 |
+| 折线、填充多边形 | 可编辑自由曲线 | 可编辑自定义形状 |
 | 表格、单系列柱状图 | 原生表格和带数据的图表 | 可以拆分和编辑的图元组 |
 | 照片与纹理 | 局部嵌入并记录用途 | 局部嵌入并记录用途 |
 

@@ -13,12 +13,14 @@ HOSTS = {
     "qoder": ".mcp.json",
     "workbuddy": ".mcp.json",
     "dsh": "cordis.patch.yml",
+    "dsh-headless": "figferry.patch.yml",
     "doubao": "stdio-template.json",
 }
 
 
-def config(host, workspace):
+def config(host, workspace, powerpoint=False):
     args = [
+        "-I",
         "-m",
         "figferry",
         "serve",
@@ -27,6 +29,8 @@ def config(host, workspace):
         "--client",
         host,
     ]
+    if powerpoint:
+        args.append("--powerpoint")
     server = {"command": sys.executable, "args": args}
     if host == "opencode":
         return {
@@ -34,6 +38,24 @@ def config(host, workspace):
                 "figferry": {"type": "local", "command": [sys.executable, *args], "enabled": True}
             }
         }
+    if host == "dsh-headless":
+        return [
+            {
+                "insert": [
+                    {
+                        "id": "mcp-figferry",
+                        "name": "@deepseek-ai/dsh-mcp-client",
+                        "config": {
+                            **server,
+                            "serverName": "figferry",
+                            "transport": "stdio",
+                            "failOnStartupError": True,
+                            "toolCallTimeoutMs": 120000,
+                        },
+                    }
+                ]
+            }
+        ]
     if host == "dsh":
         return [
             {
@@ -46,13 +68,14 @@ def config(host, workspace):
     return {"mcpServers": {"figferry": server}}
 
 
-def bundle(target, workspace):
+def bundle(target, workspace, powerpoint=False):
     target = Path(target)
     target.mkdir(parents=True, exist_ok=False)
     for host, name in HOSTS.items():
         folder = target / host
         shutil.copytree(Path(__file__).parent / "skills", folder / "skills")
         (folder / name).write_text(
-            json.dumps(config(host, workspace), ensure_ascii=False, indent=2), encoding="utf-8"
+            json.dumps(config(host, workspace, powerpoint), ensure_ascii=False, indent=2),
+            encoding="utf-8",
         )
     return {"folder": str(target.absolute()), "templates": list(HOSTS)}

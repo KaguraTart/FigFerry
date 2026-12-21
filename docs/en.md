@@ -20,6 +20,10 @@ figferry bundle clients --workspace output
 
 Import the generated snippet for your client and install its Skill. Use fresh output names for every run. To connect a different host, have it launch the installed interpreter with `-m figferry serve --workspace <absolute-directory> --client <label>`. Use the same local state directory for all hosts. Acquire control, inspect the target, perform the edit, verify the document and release. Takeover is explicit and waits for active operations to finish.
 
+## Live PowerPoint on Mac
+
+Follow the [local add-in guide](powerpoint.md) to pair a trusted localhost certificate and install the task pane. Run `figferry office host`. Open a deck created by `figferry office starter -o start.pptx` or open the pane from the ribbon. Verify the document with `figferry office inspect`. Enable the five optional MCP tools with `--powerpoint` on serve, bundle or config. These tools can read paired documents outside the file workspace. Save your open presentation in PowerPoint after editing. The snapshot tool exports only the selected slide.
+
 ## What to check
 
 For a preview, install LibreOffice for slides or draw.io Desktop for diagrams, then run `figferry preview output/uav.pptx -o output/uav.png`. The PDF path uses Poppler or PDFium. For simple FigFerry diagrams with local YaHei files, the server can render draw.io's SVG export using resvg. This leaves system fonts unchanged. Check the generated PNG for clipped text, wrong routing or omissions. A structural pass alone cannot verify a visual match.

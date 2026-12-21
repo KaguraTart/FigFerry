@@ -6,16 +6,24 @@
 
 | 宿主 | 目录 | 如何使用生成内容 | 已检查范围 |
 |---|---|---|---|
-| DeepSeek Harness | dsh | 将 cordis.patch.yml 中的 servers 条目合入已有 mcp-manager | 本机官方客户端组件列出 8 个工具 |
-| Claude Code | claude | 合并 .mcp.json 中的 mcpServers | 隔离用户配置下连接成功 |
-| WorkBuddy | workbuddy | 导入 mcpServers，项目级配置按客户端提示确认 | 随应用提供的命令行组件在隔离用户配置下连接成功 |
-| OpenCode | opencode | 将 mcp.figferry 合入 opencode.json | 隔离配置下连接成功 |
+| DeepSeek Harness | dsh | 将 cordis.patch.yml 中的 servers 条目合入已有 mcp-manager | headless 已验证双格式出图、修改、预览和实时改字 |
+| Claude Code | claude | 合并 .mcp.json 中的 mcpServers | 命令行已验证双格式出图、修改、预览和实时改字 |
+| WorkBuddy | workbuddy | 导入 mcpServers，项目级配置按客户端提示确认 | 应用随附的命令行组件已验证双格式出图、修改、预览和实时改字 |
+| OpenCode | opencode | 将 mcp.figferry 合入 opencode.json | 命令行已验证双格式出图、修改、预览和实时改字 |
 | Kimi Code | kimi | 按本机配置格式合并 mcpServers | 模板 |
 | Qoder | qoder | 按本机配置格式合并 mcpServers | 模板 |
 | MiniMax Code | minimax | 按本机配置格式合并 mcpServers | 模板 |
 | 豆包桌面版 | doubao | 仅在宿主提供本地 stdio 入口时使用 command 和 args | 实验模板，原生导入待核验 |
 
-模板不会写入真实客户端配置。模板包含本机路径，换机器后请重新生成。模型读图、从自然语言开始绘图、修改、保存及视觉复核仍需在四个主要宿主中分别验收。
+模板不会写入真实客户端配置。模板包含本机路径，换机器后请重新生成。DeepSeek Harness 的桌面与 Web 配置使用 dsh 目录。headless 可通过 `--patch` 加载 dsh-headless 目录中的独立客户端补丁。生成带实时工具的配置时加 `--powerpoint`。详细安装步骤见[本机 PowerPoint 加载项](powerpoint.md)。
+
+## 四端验收
+
+同一台 Mac 上使用四个真实命令行入口，各自连接独立 stdio 进程。模型使用本机可用的兼容服务。各端先从中文指令生成三个节点、两条连接线和两个可编辑文件，读回 PPTX 摘要，再把中间节点从「分配」改成「联合分配」并另存。核对了四份 PPTX 的节点、连线与字体，四份 1920 × 1080 预览的 SHA-256 一致。
+
+另用一页独立 PowerPoint 示例核验交接。OpenCode、WorkBuddy、DeepSeek Harness 和 Claude Code 按顺序读取同一会话，分别将同一个标签改为「任务分派」「资源分配」「动态分派」「协同分配」。每次先确认上次的文字，再写入、读回微软雅黑并释放控制权。最后独立读回结果，确认无写入持有人。
+
+实测使用应用随附或独立安装的命令行客户端。桌面聊天界面、所有默认模型、四端各自看图复刻和无人值守长时运行仍待验证。用户配置中的默认模型若遇到权限或额度限制，先换用已有可用模型。WorkBuddy 的部分版本可用 `CODEBUDDY_DEFER_TOOL_LOADING=0` 直接向模型列出 MCP 工具。按本次任务允许所需的工具，保留其他权限限制。
 
 ## 多客户端怎么用
 
@@ -32,8 +40,8 @@
 |---|---|---|
 | 文件生成 | macOS 和 Ubuntu 22.04 后台生成与读回，局部改字，校对连接引用 | PowerPoint、WPS、draw.io 编辑器内拖动和重开 |
 | 预览 | macOS 的 LibreOffice 与 draw.io Desktop 32.8.8 各导出 1920 × 1080 示例。Linux 使用 LibreOffice 7.3 后台渲染 | Linux 测试机的 fontconfig 匹配为 Noto Sans CJK SC，实测 PDF 中为 NotoSansCJKjp，字体一致性未通过 |
-| 交接 | 两个独立 stdio 会话验证拒绝并发写入、接管、再检查与另存 | 两个不同品牌客户端完成真实任务交接 |
-| 实时窗口 | Ubuntu 22.04 的 [Impress 实验](impress.md)在 Xvfb 可见窗口完成单对象改字、读回及过期写入拦截 | Linux 物理桌面、PowerPoint 的 Office.js、Windows COM 与 draw.io 实时连接 |
+| 交接 | 两个独立 stdio 会话验证拒绝并发写入、接管、再检查与另存 | 多端同时发起写入时的界面提示 |
+| 实时窗口 | Ubuntu 22.04 的 [Impress 实验](impress.md)在 Xvfb 可见窗口完成单对象改字、读回及过期写入拦截 | Linux 物理桌面、Windows COM 与 draw.io 实时连接 |
 
 `FIGFERRY_SOFFICE`、`FIGFERRY_DRAWIO` 和 `FIGFERRY_PDFTOPPM` 可以指向所用程序的绝对路径。安装 `.[preview]` 可在没有 pdftoppm 时使用 PDFium。draw.io 渲染须有可运行的桌面环境。`fontconfig_match` 只描述系统默认字体匹配。`pdf_fonts` 来自 pdffonts 对实际 PDF 的检查。Mac 示例的 PPTX 预览只检测到 MicrosoftYaHei 和 MicrosoftYaHei-Bold。draw.io 的默认导出使用了苹方，故公开预览使用 draw.io 导出的原生 SVG 并用 resvg 单独加载常规、粗体两份微软雅黑字体。此路径下编辑器自身仍可能显示不同字形。
 

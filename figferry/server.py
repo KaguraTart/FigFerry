@@ -13,7 +13,7 @@ from .model import Edit, Scene, flow
 from .preview import find, font_status, preview
 
 
-def build(workspace, controller, pipe=None, document=None):
+def build(workspace, controller, pipe=None, document=None, powerpoint=False):
     root = Path(workspace).resolve(strict=True)
     mcp = FastMCP(
         "FigFerry",
@@ -33,6 +33,11 @@ def build(workspace, controller, pipe=None, document=None):
         if p == root or not p.is_relative_to(root):
             raise ValueError("Outside the configured FigFerry workspace")
         return p
+
+    if powerpoint:
+        from .office.client import register
+
+        register(mcp, safe, controller)
 
     if bool(pipe) != bool(document):
         raise ValueError("Supply both --impress-pipe and --impress-document")
@@ -60,6 +65,7 @@ def build(workspace, controller, pipe=None, document=None):
             "workspace": str(root),
             "file_formats": ["pptx", "drawio"],
             "impress_configured": bool(pipe),
+            "powerpoint_enabled": powerpoint,
             "font": font_status(),
             "renderers": {k: find(k) for k in ("drawio", "soffice", "pdftoppm")},
             "control": controller.action(),
@@ -133,9 +139,9 @@ def build(workspace, controller, pipe=None, document=None):
     return mcp
 
 
-def serve(workspace, client=None, pipe=None, document=None):
+def serve(workspace, client=None, pipe=None, document=None, powerpoint=False):
     ctrl = Control(client)
     try:
-        build(workspace, ctrl, pipe, document).run(transport="stdio")
+        build(workspace, ctrl, pipe, document, powerpoint).run(transport="stdio")
     finally:
         ctrl.close()

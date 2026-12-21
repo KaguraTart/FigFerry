@@ -112,8 +112,19 @@ def svg_preview(source, page, folder, run, exe, png):
         if "light-dark(" in elem.get("style", ""):
             del elem.attrib["style"]
     box = [float(n) for n in tree.get("viewBox", "").split()]
-    if len(box) != 4 or abs(box[2] - width) > 2 or abs(box[3] - height) > 2:
+    if len(box) != 4 or box[:2] != [0, 0]:
         return False
+    if abs(box[2] - width) > 2 or abs(box[3] - height) > 2:
+        # Some exports round the page out to an eight-pixel boundary.
+        marker = tree.find(".//*[@data-cell-id='__canvas__']")
+        rect = marker.find(".//{*}rect") if marker is not None else None
+        if rect is None or any(
+            abs(float(rect.get(k, -1)) - expected) > 0.05
+            for k, expected in (("x", 0), ("y", 0), ("width", width), ("height", height))
+        ):
+            return False
+        if not (0 <= box[2] - width < 8 and 0 <= box[3] - height < 8):
+            return False
     tree.set("viewBox", f"0 0 {width} {height}")
     tree.set("width", str(width))
     tree.set("height", str(height))

@@ -20,6 +20,7 @@ from .model import SITES, ports
 
 KINDS = {
     "rect": MSO_SHAPE.RECTANGLE,
+    "path": MSO_SHAPE.RECTANGLE,
     "round": MSO_SHAPE.ROUNDED_RECTANGLE,
     "ellipse": MSO_SHAPE.OVAL,
     "diamond": MSO_SHAPE.DIAMOND,
@@ -71,6 +72,38 @@ def label(frame, n, text, header=False):
         fontify(run.font, n.size, "#FFFFFF" if header else n.color, n.bold or header)
 
 
+def freeform(shape, node):
+    """Editable DrawingML path, in the node's own coordinate system."""
+    props = shape._element.spPr
+    geom = OxmlElement("a:custGeom")
+    props.replace(props.find(qn("a:prstGeom")), geom)
+    for name in ("avLst", "gdLst", "ahLst", "cxnLst"):
+        geom.append(OxmlElement(f"a:{name}"))
+    box = OxmlElement("a:rect")
+    box.attrib.update({"l": "l", "t": "t", "r": "r", "b": "b"})
+    geom.append(box)
+    paths = OxmlElement("a:pathLst")
+    geom.append(paths)
+    path = OxmlElement("a:path")
+    paths.append(path)
+    path.attrib.update(
+        {
+            "w": "100000",
+            "h": "100000",
+            "fill": "norm" if node.fill else "none",
+            "stroke": "1" if node.stroke else "0",
+        }
+    )
+    for i, (x, y) in enumerate(node.points):
+        item = OxmlElement("a:lnTo" if i else "a:moveTo")
+        point = OxmlElement("a:pt")
+        point.attrib.update({"x": str(round(x * 100000)), "y": str(round(y * 100000))})
+        item.append(point)
+        path.append(item)
+    if node.fill:
+        path.append(OxmlElement("a:close"))
+
+
 def draw_node(shapes, n, folder):
     pos = tuple(Pt(i) for i in [n.x, n.y, n.w, n.h])
     if n.kind == "table":
@@ -108,7 +141,11 @@ def draw_node(shapes, n, folder):
         if n.stroke:
             shape.line.width = Pt(n.line_width)
         if n.kind == "round":
-            shape.adjustments[0] = 0.12
+            shape.adjustments[0] = 0.12 if n.radius is None else n.radius
+        if n.kind == "path":
+            freeform(shape, n)
+        if n.dashed and n.stroke:
+            shape.line.dash_style = MSO_LINE_DASH_STYLE.DASH
         style = shape._element.find(qn("p:style"))
         if style is not None:
             shape._element.remove(style)
@@ -161,7 +198,11 @@ def render(scene, path, folder):
                 end = OxmlElement("a:tailEnd")
                 end.set("type", "triangle")
                 line._element.spPr.get_or_add_ln().append(end)
-    prs.save(str(path))
+    from .typography import normalized
+
+    stream = BytesIO()
+    prs.save(stream)
+    path.write_bytes(normalized(stream.getvalue()))
 
 
 def load(path):
@@ -300,4 +341,8 @@ def modify(source, output, edits):
                 raise ValueError("No text to recolor")
             for r in runs:
                 r.font.color.rgb = rgb(edit.color)
-    prs.save(str(output))
+    from .typography import normalized
+
+    buffer = BytesIO()
+    prs.save(buffer)
+    output.write_bytes(normalized(buffer.getvalue()))

@@ -48,6 +48,7 @@ def audit(data):
             x, y, w, h = cell["bounds"]
             if (
                 width
+                and not cell.get("nested")
                 and height
                 and (min(x, y) < -0.01 or x + w > width + 0.01 or y + h > height + 0.01)
             ):
@@ -175,6 +176,8 @@ def modify(source, output, edits: list[Edit], expected: str):
         for key, old in a.items():
             new = b[key]
             if key not in changes:
+                if new.get("fonts") == [FONT] and "fonts" in old:
+                    old = {**old, "fonts": [FONT]}
                 if old["kind"] == "edge" and any(
                     (key[0], old[k]) in moved for k in ("source", "target")
                 ):

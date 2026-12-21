@@ -18,6 +18,31 @@ def main():
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("doctor")
     sub.add_parser("schema")
+    p = sub.add_parser("font", help="Save a separate PPTX copy using Microsoft YaHei throughout")
+    p.add_argument("source", type=Path)
+    p.add_argument("-o", "--output", type=Path, required=True)
+    p = sub.add_parser("office", help="Local PowerPoint task pane")
+    p.add_argument(
+        "operation",
+        choices=[
+            "setup",
+            "starter",
+            "host",
+            "status",
+            "inspect",
+            "insert",
+            "edit",
+            "preview",
+            "export",
+        ],
+    )
+    for field in ("session", "revision", "text", "id"):
+        p.add_argument("--" + field)
+    for field in ("cert", "key", "source"):
+        p.add_argument("--" + field, type=Path)
+    p.add_argument("--install", action="store_true")
+    p.add_argument("-o", "--output", type=Path)
+    p.add_argument("--width", type=int, default=1920)
     p = sub.add_parser("impress", help="Inspect an explicitly selected, visible Impress window")
     p.add_argument("--pipe", required=True)
     p.add_argument("--document", type=Path, required=True)
@@ -26,6 +51,7 @@ def main():
     for action in ("serve", "config", "bundle"):
         p = sub.add_parser(action)
         p.add_argument("--workspace", type=Path, default=Path.cwd())
+        p.add_argument("--powerpoint", action="store_true")
         if action == "serve":
             p.add_argument("--client")
             p.add_argument("--impress-pipe")
@@ -63,7 +89,9 @@ def main():
     if args.action == "serve":
         from .server import serve
 
-        return serve(args.workspace, args.client, args.impress_pipe, args.impress_document)
+        return serve(
+            args.workspace, args.client, args.impress_pipe, args.impress_document, args.powerpoint
+        )
     try:
         result = execute(args)
         print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -75,12 +103,48 @@ def main():
 
 def execute(args):
     task = args.action
+    if task == "office":
+        from .office import bridge, client
+
+        op = args.operation
+        if op == "starter":
+            from .office.starter import starter
+
+            if not args.output:
+                raise ValueError("Select a new output with -o")
+            return starter(args.output, args.source)
+        if op == "setup":
+            if not args.cert or not args.key:
+                raise ValueError("Specify --cert and --key for trusted localhost TLS")
+            return bridge.configure(args.cert, args.key, args.install)
+        if op == "host":
+            return bridge.serve()
+        if op == "status":
+            return client.status()
+        ctrl = Control("CLI")
+        try:
+            if op == "inspect":
+                return client.execute(op, ctrl, session=args.session)
+            with ctrl.writing():
+                return client.execute(
+                    op,
+                    ctrl,
+                    args.output,
+                    session=args.session,
+                    revision=args.revision,
+                    source=args.source,
+                    shape_id=args.id,
+                    text=args.text,
+                    width=args.width,
+                )
+        finally:
+            ctrl.close()
     if task == "schema":
         return Scene.model_json_schema()
     if task == "config":
-        return config(args.host, args.workspace)
+        return config(args.host, args.workspace, args.powerpoint)
     if task == "bundle":
-        return bundle(args.folder, args.workspace)
+        return bundle(args.folder, args.workspace, args.powerpoint)
     if task == "doctor":
         return {
             "version": __version__,
@@ -100,6 +164,10 @@ def execute(args):
     ctrl = Control("CLI")
     try:
         with ctrl.writing():
+            if task == "font":
+                from .typography import copy_with_font
+
+                return copy_with_font(args.source, args.output)
             if task == "impress":
                 return request(args.pipe, args.document, change)
             if task == "preview":

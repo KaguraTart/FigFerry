@@ -7,7 +7,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from figferry import __version__
-from figferry.hosts import bundle
+from figferry.hosts import HOSTS, bundle
 from figferry.lease import Control
 
 
@@ -27,8 +27,8 @@ def test_lock(tmp_path, monkeypatch):
 
 
 def test_configs(tmp_path):
-    assert len(bundle(tmp_path / "build", tmp_path)["templates"]) == 8
-    assert len(list((tmp_path / "build").glob("*/skills/figferry/SKILL.md"))) == 8
+    assert len(bundle(tmp_path / "build", tmp_path)["templates"]) == len(HOSTS)
+    assert len(list((tmp_path / "build").glob("*/skills/figferry/SKILL.md"))) == len(HOSTS)
 
 
 def test_stdio(tmp_path):

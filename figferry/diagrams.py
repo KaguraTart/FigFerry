@@ -2,7 +2,7 @@
 
 import base64
 import zlib
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 from xml.etree import ElementTree as ET
 
 from defusedxml.ElementTree import fromstring
@@ -90,6 +90,21 @@ def draw_data(root, n, parent, x, y):
                 )
 
 
+def stencil(n):
+    """Store a custom path as an editable draw.io stencil in cell style."""
+    root = ET.Element("shape", w="100", h="100", aspect="variable", strokewidth="inherit")
+    foreground = ET.SubElement(root, "foreground")
+    path = ET.SubElement(foreground, "path")
+    for i, (x, y) in enumerate(n.points):
+        ET.SubElement(path, "line" if i else "move", x=f"{x * 100:.5f}", y=f"{y * 100:.5f}")
+    if n.fill:
+        ET.SubElement(path, "close")
+    ET.SubElement(foreground, ("fillstroke" if n.stroke else "fill") if n.fill else "stroke")
+    xml = quote(ET.tostring(root, encoding="unicode"), safe="~()*!.'-_").encode()
+    blob = zlib.compress(xml)[2:-4]
+    return "shape=stencil(" + base64.b64encode(blob).decode() + ");"
+
+
 def render(scene, path, folder):
     doc = ET.Element("mxfile", host="FigFerry")
     for p in scene.pages:
@@ -138,12 +153,15 @@ def render(scene, path, folder):
                 prefix = {"diamond": "rhombus;", "ellipse": "ellipse;", "text": "text;"}.get(
                     n.kind, ""
                 )
+                if n.kind == "path":
+                    prefix = stencil(n)
                 attrs = (
                     prefix
                     + text_style(n)
                     + style(
                         rounded=int(n.kind == "round"),
-                        arcSize=12,
+                        arcSize=12 if n.radius is None else n.radius * 100,
+                        dashed=int(n.dashed),
                         strokeColor=n.stroke or "none",
                         strokeWidth=px(n.line_width),
                         fillColor=n.fill or "none",
@@ -295,4 +313,11 @@ def modify(source, output, edits):
             changes["fontColor"] = e.color
         parts = [s for s in st.split(";") if s and s.partition("=")[0] not in changes]
         c.set("style", "".join(s + ";" for s in parts) + style(**changes))
+    for page in doc.findall("diagram"):
+        for _, cell, owner in children(page):
+            if not owner.get("label", cell.get("value", "")):
+                continue
+            st = cell.get("style", "")
+            attrs = [s for s in st.split(";") if s and s.partition("=")[0] != "fontFamily"]
+            cell.set("style", "".join(s + ";" for s in attrs) + style(fontFamily=FONT))
     ET.ElementTree(doc).write(output, encoding="utf-8", xml_declaration=True)

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="TaskPaneApp">
+  <Id>986018aa-53dc-4fd2-98ad-d5623406c299</Id>
+  <Version>0.1.0.2</Version>
+  <ProviderName>FigFerry</ProviderName>
+  <DefaultLocale>zh-CN</DefaultLocale>
+  <DisplayName DefaultValue="绘舟 · FigFerry" />
+  <Description DefaultValue="核对当前页，在 PowerPoint 中绘制、检查与修改原生科研图。" />
+  <IconUrl DefaultValue="https://localhost:17646/icon-32.png" />
+  <HighResolutionIconUrl DefaultValue="https://localhost:17646/icon-64.png" />
+  <SupportUrl DefaultValue="https://github.com/KaguraTart/FigFerry" />
+  <AppDomains><AppDomain>https://localhost:17646</AppDomain></AppDomains>
+  <Hosts><Host Name="Presentation"/></Hosts>
+  <Requirements><Sets DefaultMinVersion="1.5"><Set Name="PowerPointApi"/></Sets></Requirements>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="https://localhost:17646/pane.html?pair=PAIRING_CODE"/>
+  </DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+</OfficeApp>
