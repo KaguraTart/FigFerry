@@ -14,12 +14,14 @@ button,select{touch-action:manipulation;transition:box-shadow .15s ease,backgrou
 main{padding:17px;max-width:620px;margin:auto}
 .card{background:linear-gradient(180deg,#FFFFFF 0%,#F9FBFF 100%);border:1px solid rgba(255,255,255,.9);border-radius:14px;box-shadow:0 6px 18px rgba(132,156,192,.14),0 1px 3px rgba(132,156,192,.08),inset 0 1.5px 0 #FFFFFF;padding:14px 15px;overflow-wrap:anywhere}
 .row{justify-content:space-between;gap:7px}
-#indicator{max-width:100%;padding:3px 9px;font-size:12px;font-weight:600;border-radius:18px;background:#f6eddb;color:#86561b;box-shadow:inset 0 1px 3px #343f4a13}
+#indicator{max-width:100%;padding:4px 10px;font-size:13px;font-weight:600;border-radius:12px;background:#f6eddb;color:#86561b;box-shadow:inset 0 1px 3px #343f4a13}
 #indicator:before{content:"";display:inline-block;margin-right:6px;background:currentColor;width:7px;height:7px;border-radius:50%}
 body[data-active=yes] #indicator{background:#dff3eb;color:#226f52}
 body[data-active=yes] #indicator:before{background:#3d9f70}
 #state{white-space:normal;overflow-wrap:anywhere}
-h2{font-size:17px;line-height:1.4;margin:8px 0 4px}
+h2{font-size:17px;line-height:1.4;margin:8px 0 0}
+#state:empty,#hint:empty{display:none}
+#hint{margin-top:7px}
 p,dt,#delivery,summary{color:#606d80}
 dl.card{margin:16px 0;padding:0 15px}
 dl>div{min-height:40px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0}
