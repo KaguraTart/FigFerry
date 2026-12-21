@@ -26,6 +26,12 @@ Open the file and drag **Assignment**. Both arrows should follow the middle node
 
 Describe **what to draw, how to arrange it, what should stay editable and where to put the result**. Copy any of the following prompts into your agent.
 
+### Short prompt
+
+```text
+Use FigFerry to recreate this image. [Attach the image]
+```
+
 ### Recreate a reference image as a PPTX
 
 ```text
