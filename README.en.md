@@ -1,14 +1,57 @@
 # FigFerry
 
-[中文](README.md) · [English](README.en.md) · [MIT](LICENSE) · [Scene reference](figferry/skills/figferry/references/scene.md)
+[中文](README.md) · [Manual setup](#manual-setup) · [MIT](LICENSE)
 
-**Create editable scientific figures for PowerPoint and draw.io with your preferred agent.**
+Reconstruct, revise and create scientific figures with your preferred AI agent. Edit text, move shapes and adjust connectors in PowerPoint or draw.io.
 
-FigFerry 0.1.0a3 is a local MCP server, Skill and command-line tool. Your host provides language and vision capabilities. FigFerry builds objects, connects shapes, checks the saved document and renders previews. It needs no separate model key.
+## Ask your agent to install FigFerry
 
-![Three stages of a research workflow, including conflict feedback](examples/uav.png)
+Copy the whole prompt into **WorkBuddy, Doubao Desktop, DeepSeek Harness (DSH)** or another MCP host. No placeholders to fill in.
 
-[PowerPoint example](examples/uav.pptx?raw=true) · [draw.io example](examples/uav.drawio?raw=true) · [Scene JSON](examples/uav.json) · [draw.io preview](examples/uav-drawio.png)
+```text
+Please install FigFerry on this computer and connect it to the agent I am using.
+Get the project from https://github.com/KaguraTart/FigFerry.
+
+Identify my operating system, current client and installed drawing applications.
+Use the repository README to choose a compatible setup. Complete the steps you
+can run locally. Reuse an existing installation, configure MCP and install the
+Skill if supported. Keep my other settings intact. On a Mac with PowerPoint,
+check and configure the live add-in as well.
+
+Call FigFerry status, then use create_flow to draw Input, Assignment and Review.
+Check that the PPTX and draw.io files each have two bound connectors. Report
+the file paths and release control. If you cannot operate this computer or a step
+needs my input, give me the exact menus, field values or commands for my setup
+and explain how to verify the result.
+```
+
+Agents with local command access can perform the installation. Chat-only clients can guide you through the steps for your computer.
+
+## Reconstruction example
+
+<p align="center">
+  <a href="examples/airspace.png"><img src="examples/airspace.png" width="480" alt="Layered airspace for fixed routes with vertical corridors, takeoff and landing sites, and a geofenced area"></a>
+</p>
+
+<p align="center">Airspace layout for fixed routes · <a href="examples/airspace.png">View full size</a></p>
+
+## Draw with FigFerry
+
+FigFerry 0.1.0a3 includes a local MCP server, a Skill and a command-line tool. Your host provides language and vision capabilities. FigFerry builds editable objects, connects shapes, checks saved files and renders previews. It needs no separate model key.
+
+- **Reconstruct a figure.** Give a vision-enabled host the original reference. Measure its aspect ratio and region boundaries. Build editable shapes and labels, inspect each region and compare rendered previews. Use small, documented crops for photographic or textured details.
+- **Revise a figure.** Call `inspect_figure` for page and object IDs and the SHA-256 digest. Use `edit_figure` to change text, colors or positions, then inspect the new file. Move groups by their top-level ID.
+- **Create from a description.** Use `create_flow` for short chains. For branches, feedback paths, tables or charts, read `diagram_schema` and submit a scene through `create_figure`. Supply real data for quantitative plots.
+
+### Try the three-stage workflow
+
+Open the workflow and drag the middle dot on the flight path to see both adjacent lines follow. You can also ask the agent to recreate it from the scene JSON.
+
+[PowerPoint](examples/uav.pptx?raw=true) · [draw.io](examples/uav.drawio?raw=true) · [Scene JSON](examples/uav.json) · [PowerPoint preview](examples/uav.png) · [draw.io preview](examples/uav-drawio.png)
+
+To generate a fresh test figure, send your agent this request.
+
+> Call FigFerry status. Report the workspace and font. Use create_flow for Input, Assignment and Review. Choose a unique filename, inspect both files for two bound connectors, export a PNG and release control.
 
 ## Choose a workflow
 
@@ -22,11 +65,29 @@ FigFerry 0.1.0a3 is a local MCP server, Skill and command-line tool. Your host p
 
 File edits create separate copies. Changes do not propagate between applications. Live support for WPS and draw.io is unavailable. Linux supports file generation and an [experimental Impress connection](docs/impress.md).
 
-## Install
+## Send a request from the PowerPoint pane
+
+1. In your agent, use the following prompt. The same workflow is available under “How do I connect an agent?” in the pane.
+
+> Keep calling FigFerry powerpoint_receive for up to 30 seconds at a time. After receiving a request, check its session, document and slide. Inspect again before editing. Verify the change, reply with powerpoint_reply using the received id, and release control. Stop writing if the page changed.
+
+2. Choose that session in the pane's MCP selector, enter an instruction and click Send. Sessions appear only after registering through the receive tool. Suffixes distinguish sessions belonging to the same host.
+3. A queued message can be cancelled. Received means a client collected it. Answered means it submitted a reply. Check the actual slide and save your work. Pausing stops new drawing commands. Stop ongoing tasks in the host. If the agent stops polling, use Copy request to move the text to your chat.
+4. A request contains your text, filename, slide ID and pane session ID. One request is retained per pane in local service memory. Queued requests expire after five minutes. Received requests and replies expire after ten minutes. Restarting the service clears the inbox. Hosts may store their own conversation history.
+
+### Share control between agents
+
+Each stdio host launches a separate process. HTTP clients connect to a running local service. Clients using the same state directory can read concurrently. A single writer holds control for up to 120 idle seconds. Check `control`, use `acquire` as needed and `release` when done. Use `takeover` only at the user's explicit request. Active writes finish first. Inspect again after a handoff.
+
+## Manual setup
+
+[Install FigFerry](#install-figferry) · [Editors](#set-up-your-editor) · [Agents](#connect-an-agent) · [WorkBuddy](#workbuddy) · [Doubao](#doubao-desktop) · [DSH](#deepseek-harness-dsh)
+
+### Install FigFerry
 
 Use Git and Python 3.10 or newer. Run the following commands from a terminal. Activate the same virtual environment in each new terminal.
 
-### macOS or Linux
+#### macOS or Linux
 
 ```sh
 git clone https://github.com/KaguraTart/FigFerry.git
@@ -38,7 +99,7 @@ mkdir -p output
 figferry doctor
 ```
 
-### Windows PowerShell
+#### Windows PowerShell
 
 ```powershell
 git clone https://github.com/KaguraTart/FigFerry.git
@@ -50,7 +111,7 @@ New-Item -ItemType Directory -Force output
 figferry doctor
 ```
 
-### Verify the file pipeline
+#### Verify the file pipeline
 
 ```sh
 figferry flow Input Allocation Planning -o output/route
@@ -61,13 +122,9 @@ figferry create examples/uav.json -o output/uav
 
 Open both route files and drag the middle node. Check both endpoints. Use a fresh output name each time. To standardize fonts in an existing presentation, run `figferry font input.pptx -o output/yahei.pptx`.
 
-- **Reconstruct a figure.** Give a vision-enabled host the original reference. Measure its aspect ratio and region boundaries. Build editable shapes and labels, inspect each region and compare rendered previews. Use small, documented crops for photographic or textured details.
-- **Revise a figure.** Call `inspect_figure` for page and object IDs and the SHA-256 digest. Use `edit_figure` to change text, colors or positions, then inspect the new file. Move groups by their top-level ID.
-- **Create from a description.** Use `create_flow` for short chains. For branches, feedback paths, tables or charts, read `diagram_schema` and submit a scene through `create_figure`. Supply real data for quantitative plots.
+### Set up your editor
 
-## Set up your editor
-
-### Microsoft PowerPoint
+#### Microsoft PowerPoint
 
 For file editing, open the generated PPTX in PowerPoint. The following steps enable live control **on a Mac**. The task pane uses local HTTPS on port 17646 and downloads Office.js from Microsoft. The agent's HTTP endpoint uses a different port.
 
@@ -95,14 +152,14 @@ figferry office inspect
 5. Confirm that the correct document, slide and `officejs-context-sync` appear. Pass `--session` after inspect when multiple panes are connected. Enable the agent tools with `--powerpoint`. Switch between English and Chinese at the top of the pane. The choice persists without translating slide text.
 6. Use `powerpoint_status`, then `powerpoint_inspect`. A current session and revision are required to use `powerpoint_edit` on a simple label, `powerpoint_move` on a top-level shape or group, or `powerpoint_insert` for a single native slide. Use `powerpoint_snapshot` to export the current slide. Save the presentation in PowerPoint. If a request times out, inspect the page before retrying.
 
-### WPS Presentation
+#### WPS Presentation
 
 1. Install [WPS Office](https://www.wps.com/) with Presentation. You need no Office.js manifest or macro.
 2. Export a PPTX through FigFerry, then use File → Open in WPS to load `output/route.pptx`.
 3. Edit a label, drag a node and check the connectors. Save a new PPTX and reopen it to check layout, groups and fonts. Compatibility depends on your WPS version. Live control and a full WPS round trip have not been verified.
 4. Return the saved file to the configured workspace and inspect its new digest before requesting more edits.
 
-### draw.io and background previews
+#### draw.io and background previews
 
 1. Install [draw.io Desktop](https://github.com/jgraph/drawio-desktop/releases) and [LibreOffice](https://www.libreoffice.org/download/download-libreoffice/). On macOS, place the apps in Applications.
 2. Check `figferry doctor`. If detection fails, set `FIGFERRY_DRAWIO` and `FIGFERRY_SOFFICE` to actual executables in the agent environment. Typical Mac paths are `/Applications/draw.io.app/Contents/MacOS/draw.io` and `/Applications/LibreOffice.app/Contents/MacOS/soffice`.
@@ -115,7 +172,7 @@ figferry preview output/route.drawio -o output/route-diagram.png
 
 All editable text uses **Microsoft YaHei**, including English, tables and charts. Fonts are not bundled. Set `FIGFERRY_FONT_DIR` to a licensed local directory with `msyh.ttc` and `msyhbd.ttc` if necessary. Inspect renderer evidence and the PNG for substitutions and clipping.
 
-## Connect an agent
+### Connect an agent
 
 Use an existing, trusted workspace and a new destination for the bundle. Omit `--powerpoint` for file-only use. Each host folder contains a configuration snippet and `skills/figferry`. Install that complete folder through your host’s Skill importer or Skill directory. Register the MCP server separately. Hosts without Skills can call the tools directly.
 
@@ -126,14 +183,14 @@ figferry config workbuddy --workspace output --powerpoint
 
 Keep other servers intact when merging. The interpreter path in `command` is absolute. Each `args` element is one argument, including paths with spaces. Regenerate snippets when moving the repository or changing interpreters. Reload the host, start a new conversation and ask it to call `status`. Check the version, workspace, renderers and `powerpoint_enabled`.
 
-### WorkBuddy
+#### WorkBuddy
 
 1. Install and sign in. Go to Plugins → MCP Servers → Configure MCP and choose user or project scope. See the [WorkBuddy guide](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/MCP-Guide).
 2. Merge `mcpServers.figferry` from `clients/workbuddy/.mcp.json` into the file opened by the host. In a form, use the name `figferry`, stdio and the generated command and argument list.
 3. The bundled CLI may use `~/.workbuddy/.mcp.json` while desktop documentation lists `~/.workbuddy/mcp.json`. Use the path opened by your version. Register once.
 4. Enable and refresh the server. Check for `create_flow` and `inspect_figure`. The bundled CLI has passed connection and drawing tests. Desktop chat still needs verification.
 
-### Doubao Desktop
+#### Doubao Desktop
 
 Use local Streamable HTTP if the client supports custom headers. Menu names vary. This [third-party setup example](https://wefeather.cn/guide/mcp) illustrates the connector UI. The local MCP protocol has been tested separately from the desktop chat.
 
@@ -158,40 +215,16 @@ pbcopy < "$HOME/.figferry/http.authorization"
 
 4. Start a new chat and request `status` and `create_flow`. A 401 may indicate a missing or duplicated Bearer prefix. For 403, check the host and origin. A cloud-only connector cannot reach a desktop loopback address. If local stdio is offered, use `clients/doubao/stdio-template.json`. Keep the service private and authenticated.
 
-### DeepSeek Harness (DSH)
+#### DeepSeek Harness (DSH)
 
 1. Install [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and launch the required profile once. Desktop and web use separate profiles. Run `figferry config dsh --workspace output --powerpoint` to inspect the configuration.
 2. In the MCP manager, add a stdio service named `figferry`. Alternatively merge the server under `mcp-manager → config → servers` from `clients/dsh/cordis.patch.yml` into your active profile. Typical paths are `~/.dsh/profiles/desktop/cordis.patch.yml` and `~/.dsh/profiles/web/cordis.patch.yml`. Adjust these when using a custom `DSH_HOME`.
 3. Reload the profile and request `mcp__figferry__status`. For headless sessions, append `--patch "$PWD/clients/dsh-headless/figferry.patch.yml"` to your existing launch command. Avoid registering twice. See [MCP manager](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-manager/README.md) and [standalone client](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md).
 
-### Other clients
+#### Other clients
 
 | Host | Import |
 | --- | --- |
 | Claude Code | Merge the server in `clients/claude/.mcp.json` into the trusted project's `.mcp.json` |
 | OpenCode | Merge `mcp.figferry` from `clients/opencode/opencode.json` into the active configuration and enable the local server |
 | Kimi Code, MiniMax Code, Qoder | Import `mcpServers.figferry` from the corresponding `kimi`, `minimax` or `qoder` directory. Templates await host verification |
-
-## Send a request from the PowerPoint pane
-
-1. In your agent, use the following prompt. The same workflow is available under “How do I connect an agent?” in the pane.
-
-> Keep calling FigFerry powerpoint_receive for up to 30 seconds at a time. After receiving a request, check its session, document and slide. Inspect again before editing. Verify the change, reply with powerpoint_reply using the received id, and release control. Stop writing if the page changed.
-
-2. Choose that session in the pane's MCP selector, enter an instruction and click Send. Sessions appear only after registering through the receive tool. Suffixes distinguish sessions belonging to the same host.
-3. A queued message can be cancelled. Received means a client collected it. Answered means it submitted a reply. Check the actual slide and save your work. Pausing stops new drawing commands. Stop ongoing tasks in the host. If the agent stops polling, use Copy request to move the text to your chat.
-4. A request contains your text, filename, slide ID and pane session ID. One request is retained per pane in local service memory. Queued requests expire after five minutes. Received requests and replies expire after ten minutes. Restarting the service clears the inbox. Hosts may store their own conversation history.
-
-### Multiple clients and a first test
-
-Each stdio host launches a separate process. HTTP clients connect to a running local service. Clients using the same state directory can read concurrently. A single writer holds control for up to 120 idle seconds. Check `control`, use `acquire` as needed and `release` when done. Use `takeover` only at the user's explicit request. Active writes finish first. Inspect again after a handoff.
-
-> Call FigFerry status. Report the workspace and font. Use create_flow for Input, Assignment and Review. Choose a unique filename, inspect both files for two bound connectors, export a PNG and release control.
-
-## Security information
-
-Author · KaguraTart
-
-Publisher metadata identifies the declared author. It does not imply Microsoft certification. Enable live access only in trusted presentations. File operations are restricted to the workspace. Clients with `--powerpoint` can also access separately paired presentations. Protect the manifest, keys and credentials in `~/.figferry`. Your agent may send content to its model provider. Keep private research and local credentials out of public repositories.
-
-[Verification matrix](docs/verification.md) · [Contributing](CONTRIBUTING.md) · [Third-party notices](THIRD_PARTY.md)
