@@ -142,6 +142,13 @@ def evaluate(scene, path, folder, *, repair=False, region=None, capture=None):
     path = Path(path)
     sources = {p.id: p.review.reference for p in scene.pages if p.review and p.review.reference}
     current = scene
+    if scene.baseline:
+        # API callers may have edited nested objects since initial validation.
+        scene.valid()
+    if repair and scene.intent == "recreate":
+        # Persist the independent plan across agent turns. Never infer it from drawn objects.
+        baseline = {page.id: page.review.model_copy(deep=True) for page in scene.pages}
+        current = scene.model_copy(update={"baseline": baseline})
     history = []
     previous = None
     rejected = {}

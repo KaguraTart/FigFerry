@@ -238,6 +238,9 @@ def _polish(page, canvas, nodes, panels, result):
             continue
         fixed = [(e, routes[k]) for k, e in current.items() if k != key]
         choice = _path(page, edge, nodes, panels, fixed, canvas, 0.2, 320, separate=True)
+        # Preserve the white space around a clear route for marginal length savings.
+        if choice and not shared and _cost([choice], nodes, page) > 0.94 * before:
+            continue
         if choice and _cost([choice], nodes, page) < before + (50 if shared else 0):
             result[key] = current[key] = choice
             routes[key] = routing.route(page, choice, nodes)
@@ -300,7 +303,7 @@ def solve(page, canvas, selected):
         for i, e in enumerate(active):
             # Following the nearest wall can seal an otherwise usable parallel
             # lane. On retries leave room for a neighbour along each corner.
-            reserve = attempt in (1, 3) and i + 1 < len(active)
+            reserve = len(active) == 1 or (attempt in (1, 3) and i + 1 < len(active))
             choice = None
             if reserve:
                 choice = _path(

@@ -184,7 +184,7 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
 
     @mcp.tool()
     def correct_figure(scene: dict[str, Any], format: core.Target | None = None) -> dict[str, Any]:
-        """Apply targeted fixes, rerender and reaudit. Returns the revised scene and any unresolved findings without saving a file. Keep the source plan intact."""
+        """Apply targeted fixes, rerender and reaudit. Reuse the complete returned scene including its original review baseline. Returns unresolved findings without saving a file."""
         return pipeline.check(
             Scene.model_validate(scene), root, format or default_format, repair=True
         )

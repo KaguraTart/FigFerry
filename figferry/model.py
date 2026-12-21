@@ -157,6 +157,25 @@ class Design(Spec):
             raise ValueError("Expected arrows require different endpoints")
         return self
 
+    def check_against(self, original: Design, page_id: str):
+        """Allow additional observations but never drop or rewrite existing evidence."""
+        changes = []
+        if self.reference != original.reference:
+            changes.append("reference")
+        for field in ("regions", "texts", "arrows", "rasters", "bounds"):
+            before, after = getattr(original, field), getattr(self, field)
+            if field == "regions":
+                before = {r.id: r.bounds for r in before}
+                after = {r.id: r.bounds for r in after}
+            changed = [key for key, value in before.items() if after.get(key) != value]
+            if changed:
+                changes.append(f"{field} [{', '.join(changed[:12])}]")
+        if changes:
+            raise ValueError(
+                f"Restore original review on {page_id}: {', '.join(changes)}. "
+                "For a new transcription, start a fresh draft from the source."
+            )
+
 
 class Page(Spec):
     id: Id
@@ -192,12 +211,21 @@ class Scene(Spec):
     height: Length = 540
     background: Color = "#FFFFFF"
     pages: list[Page] = Field(min_length=1, max_length=100)
+    baseline: dict[Id, Design] | None = Field(None, min_length=1, max_length=100)
 
     @model_validator(mode="after")
     def valid(self):
         if len({p.id for p in self.pages}) != len(self.pages):
             raise ValueError("Duplicate page IDs")
+        if self.baseline:
+            missing = self.baseline.keys() - {p.id for p in self.pages}
+            if missing:
+                raise ValueError(f"Missing reviewed pages: {sorted(missing)}")
         for page in self.pages:
+            if self.baseline and page.id in self.baseline:
+                if page.review is None:
+                    raise ValueError(f"Restore original review on {page.id}")
+                page.review.check_against(self.baseline[page.id], page.id)
             if self.intent == "recreate" and not (page.review and page.review.reference):
                 raise ValueError(f"Recreation requires page.review.reference on {page.id}")
             if page.review:

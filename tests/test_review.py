@@ -274,6 +274,28 @@ def test_failed_correction_rolls_back_previously_accepted_region(tmp_path, monke
     assert Scene.model_validate(r["scene"]) == scene
 
 
+def test_recreation_keeps_independent_inventory_between_turns(tmp_path, monkeypatch):
+    scene, _ = paired(tmp_path, monkeypatch)
+    scene.intent = "recreate"
+    result = pipeline.check(scene, tmp_path, repair=True)
+    assert scene.baseline is None
+    corrected = Scene.model_validate(result["scene"])
+    page = corrected.pages[0]
+    assert corrected.baseline[page.id] == scene.pages[0].review
+    page.review.bounds["step2"] = (360, 200, 160, 100)
+    Scene.model_validate(corrected.model_dump())
+    # A revision can lose both an edge and the corresponding expected arrow.
+    page.edges.pop()
+    del page.review.arrows["edge2"]
+    page.review.texts["step1"] = "changed"
+    with pytest.raises(ValueError, match=r"original review.*texts.*step1.*arrows.*edge2"):
+        Scene.model_validate_json(corrected.model_dump_json())
+    with pytest.raises(ValueError, match="edge2"):
+        pipeline.check(corrected, tmp_path, repair=True)
+    assert not list(tmp_path.glob("*.pptx"))
+    assert "edge2" in scene.pages[0].review.arrows
+
+
 def test_distorted_render_or_unlocated_semantics_never_pass(tmp_path, monkeypatch):
     scene, _ = paired(tmp_path, monkeypatch)
     plan = scene.pages[0].review

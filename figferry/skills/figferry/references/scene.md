@@ -2,6 +2,8 @@
 
 Coordinates are points. The origin is the top left. IDs are unique within a page. Edge references are page-local. Use a separate text object for chart captions or edge labels.
 
+For a reconstruction, keep the complete scene returned by correction. Its `baseline` maps each page ID to the original review. You can also supply that mapping with the first draft. Later passes check the source, region bounds, labels, arrow endpoints, raster notes and target frames against this record. Add newly observed details without replacing existing entries. For a new transcription, start a fresh design from the reference.
+
 ```json
 {
   "width": 480, "height": 200,
