@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from ..lease import home
+from .inbox import Inbox
 
 STATIC = Path(__file__).parent
 PORT = 17646
@@ -28,7 +29,7 @@ def directory():
     return home() / "office"
 
 
-def configure(cert, key, install=False):
+def configure(cert, key, install=False, upgrade=False):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)
     base = directory()
@@ -49,6 +50,7 @@ def configure(cert, key, install=False):
             raise ValueError(f"Already configured: {dest}. Check your local certificate paths.")
         dest.symlink_to(path)
     manifest = base / "FigFerry.xml"
+    previous = manifest.read_bytes() if manifest.is_file() else None
     manifest.write_text(
         (STATIC / "manifest.xml")
         .read_text(encoding="utf-8")
@@ -65,7 +67,32 @@ def configure(cert, key, install=False):
         target.parent.mkdir(exist_ok=True, parents=True)
         if target.is_file():
             if target.read_bytes() != manifest.read_bytes():
-                raise FileExistsError("Check the previously installed FigFerry manifest first")
+                from defusedxml.ElementTree import fromstring
+
+                old = target.read_bytes()
+                new = manifest.read_bytes()
+                if (
+                    not upgrade
+                    or fromstring(old).findtext("{*}Id") != fromstring(new).findtext("{*}Id")
+                    or (base / "pair").read_bytes().strip() not in old
+                ):
+                    raise FileExistsError(
+                        "Check the installed manifest. Use --upgrade for this paired FigFerry installation."
+                    )
+                if old != previous and fromstring(old).findtext("{*}Version") == fromstring(
+                    new
+                ).findtext("{*}Version"):
+                    raise FileExistsError("An edited manifest of the same version exists")
+                import os
+                import tempfile
+
+                with tempfile.TemporaryDirectory(dir=target.parent) as td:
+                    temp = Path(td) / target.name
+                    temp.write_bytes(new)
+                    temp.chmod(0o600)
+                    if target.read_bytes() != old:
+                        raise FileExistsError("Manifest changed during update")
+                    os.replace(temp, target)
         else:
             with manifest.open("rb") as src, target.open("xb") as dst:
                 target.chmod(0o600)
@@ -82,6 +109,7 @@ class Broker:
         self.cond = threading.Condition()
         self.panes = {}
         self.jobs = {}
+        self.inbox = Inbox()
 
     def active(self):
         now = time.monotonic()
@@ -94,6 +122,8 @@ class Broker:
     def submit(self, msg, timeout=45):
         if msg.get("action") == "status":
             return {"panes": self.active()}
+        if msg.get("action") in ("receive", "reply"):
+            return self.inbox.agent(msg)
         session = msg.get("session")
         with self.cond:
             if session not in [p["session"] for p in self.active()]:
@@ -117,6 +147,13 @@ class Broker:
             finally:
                 del self.jobs[session]
 
+    def message(self, body):
+        sid = body["session"]
+        with self.cond:
+            if sid not in [pane["session"] for pane in self.active()]:
+                raise ValueError("Open the PowerPoint pane first")
+            return self.inbox.submit(sid, self.panes[sid][1], body)
+
     def poll(self, body):
         sid = body["session"]
         if not isinstance(sid, str) or not 12 <= len(sid) <= 80:
@@ -128,8 +165,8 @@ class Broker:
             job = self.jobs.get(sid)
             if job and not job["sent"]:
                 job["sent"] = True
-                return {"id": job["id"], "command": job["payload"]}
-            return {}
+                return {"id": job["id"], "command": job["payload"], **self.inbox.view(sid)}
+            return self.inbox.view(sid)
 
     def finish(self, body):
         with self.cond:
@@ -166,6 +203,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         routes = {
             "/poll": self.server.broker.poll,
+            "/message": self.server.broker.message,
             "/finish": self.server.broker.finish,
             "/command": self.server.broker.submit,
         }

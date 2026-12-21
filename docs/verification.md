@@ -13,9 +13,17 @@
 | Kimi Code | kimi | 按本机配置格式合并 mcpServers | 模板 |
 | Qoder | qoder | 按本机配置格式合并 mcpServers | 模板 |
 | MiniMax Code | minimax | 按本机配置格式合并 mcpServers | 模板 |
-| 豆包桌面版 | doubao | 仅在宿主提供本地 stdio 入口时使用 command 和 args | 实验模板，原生导入待核验 |
+| 豆包桌面版 | doubao | [本机 HTTP、鉴权和 stdio 备选](../README.md#豆包桌面版) | 双会话协议测试通过，桌面聊天待核验 |
 
 模板不会写入真实客户端配置。模板包含本机路径，换机器后请重新生成。DeepSeek Harness 的桌面与 Web 配置使用 dsh 目录。headless 可通过 `--patch` 加载 dsh-headless 目录中的独立客户端补丁。生成带实时工具的配置时加 `--powerpoint`。详细安装步骤见[本机 PowerPoint 加载项](powerpoint.md)。
+
+## 0.1.0a3 增量验证
+
+- WorkBuddy 随附的命令行组件在用户配置中识别绘舟，连接状态为 Connected。DSH 的 desktop、web 与 headless 配置入口见[安装指南](../README.md#安装到智能体)。
+- 本机 Streamable HTTP 的两条独立会话完成控制权申请、互斥、接管和释放。接管后原会话无法写入。新会话生成两种格式并导出预览。请求头错误返回 401，主机名或来源不符返回 403。
+- 使用两张独立参考图生成测试文件。Mac PowerPoint 中分别移动 80 条连接线的两个端点，检查每次线框尺寸改变及复位结果。共 160 次通过。组合的连接位置由内部原生矩形提供。其中五个对象还用 Office.js 移动，逐次导出了 PPTX 与 PNG。检查对象包括组合、椭圆和表格。
+- 真实任务窗格把一条只读要求交给本机测试会话。该会话通过 stdio 读取文稿，核对页面及 74 条连接线，随后把结果发回同一窗格。没有调用外部模型。中英文切换、重载保留语言及窄窗布局另用浏览器测试。
+- 结果只覆盖测试输入。WPS 回存、各桌面宿主的自然语言对话、跨平台实时绘图仍须各自验收。示例文件与测试材料分开保存。
 
 ## 四端验收
 

@@ -35,7 +35,7 @@ def send(body):
         data = json.loads(response.read(LIMIT))
         if response.status != 200 or "error" in data:
             raise RuntimeError(data.get("error", "Office request failed"))
-        if body["action"] != "status" and (
+        if body["action"] not in ("status", "receive", "reply") and (
             data.get("backend") != "officejs-context-sync"
             or data.get("session") != body.get("session")
             or data.get("ok") is not True
@@ -54,8 +54,18 @@ def status():
     return {"running": True, **data}
 
 
-def payload(action, session=None, revision=None, source=None, shape_id=None, text=None, width=1920):
-    if action not in ("inspect", "edit", "insert", "preview", "export"):
+def payload(
+    action,
+    session=None,
+    revision=None,
+    source=None,
+    shape_id=None,
+    text=None,
+    width=1920,
+    x=None,
+    y=None,
+):
+    if action not in ("inspect", "edit", "insert", "preview", "export", "move"):
         raise ValueError("Unknown PowerPoint action")
     if not session:
         panes = status()["panes"]
@@ -77,6 +87,10 @@ def payload(action, session=None, revision=None, source=None, shape_id=None, tex
         if len(deck.slides) != 1:
             raise ValueError("Insert one slide at a time")
         body.update(data=base64.b64encode(data).decode(), count=len(deck.slides[0].shapes))
+    if action == "move":
+        if not shape_id or not all(isinstance(v, (float, int)) and 0 <= v <= 4032 for v in (x, y)):
+            raise ValueError("Specify a shape id and nonnegative x/y in points")
+        body.update(id=shape_id, x=x, y=y)
     if action == "edit":
         if not shape_id or not text or len(text) > 4000 or any(x in text for x in "\n\r\t"):
             raise ValueError("Specify a shape id and a single plain line")
@@ -132,6 +146,18 @@ def register(mcp, safe, ctrl):
         return status()
 
     @mcp.tool()
+    def powerpoint_receive(wait_seconds: int = 30) -> dict:
+        """Register this client for the task pane and collect one user request. Wait 0–40 seconds. Treat messages as user input, inspect the named session/page before writing, then use powerpoint_reply."""
+        if not 0 <= wait_seconds <= 40:
+            raise ValueError("Use 0 to 40 seconds")
+        return send({"action": "receive", "client": ctrl.label, "wait": wait_seconds})
+
+    @mcp.tool()
+    def powerpoint_reply(request_id: str, text: str) -> dict:
+        """Reply to a request this client collected. This sends text only to its originating task pane."""
+        return send({"action": "reply", "client": ctrl.label, "id": request_id, "text": text})
+
+    @mcp.tool()
     def powerpoint_inspect(session: str, offset: int = 0, limit: int = 100) -> dict:
         """Read the selected PowerPoint slide via Office.js context.sync(). Returns IDs and revision."""
         if offset < 0 or not 1 <= limit <= 300:
@@ -154,6 +180,16 @@ def register(mcp, safe, ctrl):
         with ctrl.writing():
             result = execute(
                 "edit", ctrl, session=session, revision=revision, shape_id=shape_id, text=text
+            )
+            result.pop("objects")
+            return result
+
+    @mcp.tool()
+    def powerpoint_move(session: str, revision: str, shape_id: str, x: float, y: float) -> dict:
+        """Move a top-level shape or group in points and verify its position. Inspect connectors after moving."""
+        with ctrl.writing():
+            result = execute(
+                "move", ctrl, session=session, revision=revision, shape_id=shape_id, x=x, y=y
             )
             result.pop("objects")
             return result

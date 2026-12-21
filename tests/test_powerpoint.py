@@ -93,7 +93,8 @@ def test_office_tools_opt_in(tmp_path):
     expanded = asyncio.run(names(True))
     assert not any(k.startswith("powerpoint_") for k in default)
     assert expanded - default == {
-        "powerpoint_" + k for k in ("inspect", "status", "edit", "insert", "snapshot")
+        "powerpoint_" + k
+        for k in ("inspect", "status", "edit", "insert", "snapshot", "move", "receive", "reply")
     }
     for host in ["opencode", "claude", "dsh", "dsh-headless", "workbuddy"]:
         assert "--powerpoint" not in json.dumps(config(host, tmp_path))

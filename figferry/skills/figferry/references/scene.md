@@ -16,13 +16,17 @@ Coordinates are points. The origin is the top left. IDs are unique within a page
 }
 ```
 
-Use rect, round, diamond, ellipse or text for editable targets. Preserve order from back to front. Edges go above nodes. Use start and end ports such as bottom and top for feedback. Keep groups for independent artwork without external attachments.
+Use an unrotated rect, round, diamond, ellipse, text, table, image or a top-level group ID as a connector target. Bind a grouped component by the group ID. The PowerPoint backend adds an invisible rectangular member for native connection sites. This lets connectors follow the whole group when it moves. Keep tables and charts at the top level.
+
+Preserve order from back to front. Edges go above nodes unless under names a top-level object. Set start and end to top, left, right or bottom. Choose one route option per edge. bend requests an elbow, turn makes a horizontal then vertical route, and via takes an absolute [x, y] point for a four-segment return path. The latter needs distinct endpoint x and y values. Set reverse to place the arrow on the source. head_size accepts sm, med or lg in PowerPoint.
+
+A shape accepts opacity between zero and one for its fill and rotation in degrees. For native tables, header_color controls the header lettering and grid_color sets the cell borders.
 
 Use a path node for a decorative polyline or polygon. Set points to [x, y] pairs in the local unit square. A fill closes the path. Stroke-only paths stay open. Use dashed for a dashed outline. Use native edges for logical connections that should follow a node. A round node accepts radius between 0 and 0.5 as a fraction of its shorter side.
 
 A table uses cells, a rectangular array of string rows with a header. A bar chart uses values, a map from category to nonnegative numeric value. draw.io receives editable grouped shapes. Use image only for an individual workspace-relative PNG/JPEG crop with a reason. All input is local.
 
-Inspect the source revision before patching. Text, fill, text color and position can be combined. Use x or y in points for ungrouped shapes. For example
+Inspect the source revision before patching. Text, fill, text color and position can be combined. Use x or y in points for top-level shapes and groups. Move groups as a unit. For example
 
 ```json
 [{"page":"method","id":"b","text":"New plan","fill":"#DAF4EE"}]

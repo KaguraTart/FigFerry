@@ -1,4 +1,4 @@
-"""One stdio service per host. All clients share a local writer lease."""
+"""Local MCP service. All clients share a local writer lease."""
 
 import json
 from pathlib import Path
@@ -8,7 +8,7 @@ from mcp.server.fastmcp import FastMCP, Image
 from mcp.types import CallToolResult, TextContent
 
 from . import __version__, core
-from .lease import Control
+from .lease import Control, home
 from .model import Edit, Scene, flow
 from .preview import find, font_status, preview
 
@@ -30,7 +30,7 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False):
 
     def safe(name):
         p = (root / name).resolve()
-        if p == root or not p.is_relative_to(root):
+        if p == root or not p.is_relative_to(root) or p.is_relative_to(home()):
             raise ValueError("Outside the configured FigFerry workspace")
         return p
 

@@ -20,7 +20,7 @@ class Spec(BaseModel):
 class Node(Spec):
     id: Id
     kind: Literal[
-        "rect", "round", "ellipse", "diamond", "text", "table", "bar", "image", "path"
+        "rect", "round", "ellipse", "diamond", "text", "table", "bar", "image", "path", "triangle"
     ] = "round"
     x: float
     y: float
@@ -29,6 +29,10 @@ class Node(Spec):
     text: str = ""
     fill: Color | None = None
     stroke: Color | None = None
+    opacity: float = Field(1, ge=0, le=1)
+    rotation: float = Field(0, ge=-360, le=360)
+    header_color: Color = "#FFFFFF"
+    grid_color: Color | None = None
     line_width: float = Field(1.3, gt=0, le=50)
     color: Color = "#102D42"
     size: float = Field(16, gt=0, le=400)
@@ -54,6 +58,8 @@ class Node(Spec):
                 raise ValueError("Filled paths need at least three points")
             if any(not 0 <= v <= 1 for xy in self.points for v in xy):
                 raise ValueError("Use normalized path coordinates in [0, 1]")
+        if self.kind in ("table", "bar") and self.group:
+            raise ValueError("Keep native tables and charts at the top level")
         if self.kind == "table" and (
             not self.cells or not self.cells[0] or len(set(map(len, self.cells))) != 1
         ):
@@ -90,6 +96,38 @@ class Edge(Spec):
     arrow: bool = True
     dashed: bool = False
     bend: bool = False
+    turn: bool = False
+    via: tuple[float, float] | None = None
+    reverse: bool = False
+    head_size: Literal["sm", "med", "lg"] = "med"
+    under: Id | None = None
+
+    @model_validator(mode="after")
+    def routing(self):
+        if sum([self.bend, self.turn, self.via is not None]) > 1:
+            raise ValueError("Choose a single connector route")
+        return self
+
+
+def endpoints(page):
+    """Add bounding rectangles for native, top-level drawing groups."""
+    items = {n.id: n for n in page.nodes}
+    groups = {}
+    for n in page.nodes:
+        if n.group:
+            groups.setdefault(n.group, []).append(n)
+    for key, parts in groups.items():
+        x = min(n.x for n in parts)
+        y = min(n.y for n in parts)
+        items[key] = Node(
+            id=key,
+            kind="rect",
+            x=x,
+            y=y,
+            w=max(n.x + n.w for n in parts) - x,
+            h=max(n.y + n.h for n in parts) - y,
+        )
+    return items
 
 
 class Page(Spec):
@@ -103,12 +141,18 @@ class Page(Spec):
         groups = {n.group for n in self.nodes if n.group}
         if max(names.values()) > 1 or groups.intersection(names):
             raise ValueError(f"Repeated object ID on {self.id}")
-        nodes = {s.id: s for s in self.nodes}
+        nodes = endpoints(self)
         for edge in self.edges:
             if edge.source not in nodes or edge.target not in nodes or edge.source == edge.target:
                 raise ValueError(f"Invalid endpoint on {self.id}/{edge.id}")
+            if edge.under and (edge.under not in nodes or nodes[edge.under].group):
+                raise ValueError("Layer target must be a top-level node or group")
             for key in [edge.source, edge.target]:
-                if nodes[key].kind in ("table", "bar", "image", "path") or nodes[key].group:
+                if (
+                    nodes[key].kind in ("bar", "path", "triangle")
+                    or nodes[key].group
+                    or nodes[key].rotation
+                ):
                     raise ValueError(f"Bind {edge.id} to an ungrouped shape instead of {key}")
         return self
 
@@ -124,6 +168,9 @@ class Scene(Spec):
         if len({p.id for p in self.pages}) != len(self.pages):
             raise ValueError("Duplicate page IDs")
         for page in self.pages:
+            for e in page.edges:
+                if e.via and not (0 <= e.via[0] <= self.width and 0 <= e.via[1] <= self.height):
+                    raise ValueError(f"Outside canvas: {page.id}/{e.id}")
             for n in page.nodes:
                 if (
                     n.x < 0

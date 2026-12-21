@@ -1,4 +1,4 @@
-"""One local writer across stdio clients. The SQLite transaction covers a whole operation."""
+"""One local writer across local clients. The SQLite transaction covers a whole operation."""
 
 from __future__ import annotations
 

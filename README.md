@@ -1,28 +1,32 @@
 # FigFerry · 绘舟
 
-**把研究思路画进 PowerPoint 和 draw.io，保留每个节点和每条连线。**
+[English](README.en.md) · [中文版](README.md) · [MIT](LICENSE) · [接入实测](docs/verification.md) · [场景格式](figferry/skills/figferry/references/scene.md)
 
-FigFerry is an open-source MCP service and Skill for editable scientific figures. [English quick start](docs/en.md) · [接入与验证](docs/verification.md) · [MIT](LICENSE)
+**让智能体把科研思路和参考图画成可编辑的 PowerPoint 与 draw.io 图。**
 
-![无人机协同规划的三阶段路线和冲突反馈，使用文件实际渲染](examples/uav.png)
+绘舟是本地 MCP 服务和配套 Skill。智能体负责理解文字和图片，绘舟负责生成对象、绑定连接线、检查文件、导出预览。无需给绘舟配置模型密钥。
 
-[下载 PowerPoint](examples/uav.pptx?raw=true) · [下载 draw.io](examples/uav.drawio?raw=true) · [场景源码](examples/uav.json) · [对照 draw.io 渲染](examples/uav-drawio.png)
+![三阶段路线与冲突反馈](examples/uav.png)
 
-这个示例把任务指派、航迹规划和协同调度放在一页。两个文件都含 54 个节点和 12 条绑定连线，位图数量为零。试试把中间的「航迹规划」改成「航迹校验」，或拖动折线上的一个节点。图中的时间条只作示意。
+[PowerPoint 示例](examples/uav.pptx?raw=true) · [draw.io 示例](examples/uav.drawio?raw=true) · [场景 JSON](examples/uav.json) · [draw.io 预览](examples/uav-drawio.png)
 
-## 三种用法
+## 先选工作方式
 
-- **创作**　给出研究步骤和反馈条件，让智能体构思流程图、技术路线图或系统架构图。简单流程可以直接用命令生成。
-- **复刻**　由能看图的智能体识别布局和文字，按区域提交几何对象，再对照实际渲染检查。照片等局部素材需要单独提供裁剪文件和理由。
-- **修改**　读取已有文件，按页面和对象标识改文字、底色、字色和位置，另存后检查其他对象。复杂富文本和分组内移动有保护限制。
+| 目标 | 要安装的组件 | 操作方式 |
+| --- | --- | --- |
+| 生成或修改 PPTX | Python、绘舟 | 后台生成新文件。PowerPoint 和 WPS 演示均可打开 |
+| 在 Mac PowerPoint 里改当前页 | 上述组件、PowerPoint、本机加载项 | Office.js 任务窗格，支持检查、移动、改字、插页和导出 |
+| 制作 draw.io 图 | Python、绘舟，查看和导出另装 draw.io Desktop | 后台写入可编辑 `.drawio` 文件，修改后需重新打开新文件 |
+| 导出 PPTX 预览 | LibreOffice，或已连接的 PowerPoint | 后台预览用 LibreOffice，当前页快照由 PowerPoint 导出 |
+| 连接智能体 | 下面任一支持 MCP 的客户端 | 默认 stdio，另提供需要凭据的本机 Streamable HTTP |
 
-当前为 **0.1.0a2 开发预览**。核心生成两种独立的可编辑工作副本。模型和读图来自已有智能体，绘舟无需额外的模型密钥。Linux 用户还可在[隔离窗口中试用 Impress 实时改字](docs/impress.md)。
+当前版本为 **0.1.0a3 开发预览**。PowerPoint、WPS 和 draw.io 的文件各自保存，修改不会双向同步。WPS 和 draw.io 暂无绘舟实时插件。Linux 支持后台文件生成，另有[实验性 Impress 实时连接](docs/impress.md)。
 
-Mac 用户可以通过[绘舟 PowerPoint 加载项](docs/powerpoint.md)查看当前页、改字、插入可编辑页面，直接从 PowerPoint 导出 PNG 和单页 PPTX。已用 DeepSeek Harness、Claude Code、WorkBuddy 和 OpenCode 的命令行入口验证绘图和实时接力。
+## 安装绘舟
 
-## 五分钟试用
+需要 Git 和 Python 3.10 或更新版本。以下操作都在仓库根目录进行。安装会生成本机专用启动配置，换机器、移动仓库或换 Python 后请重新生成。
 
-准备 Python 3.10 或更高版本。在 macOS 或 Linux 上运行以下命令。Windows 使用 `py -m venv .venv` 和 `.venv\Scripts\Activate.ps1` 创建并激活环境。
+### macOS 与 Linux
 
 ```sh
 git clone https://github.com/KaguraTart/FigFerry.git
@@ -30,48 +34,163 @@ cd FigFerry
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install ".[preview]"
+mkdir -p output
 figferry doctor
-figferry create examples/uav.json -o output/uav
-figferry edit output/uav.pptx --page uav --id assignment --text 任务匹配 -o output/revised.pptx
-figferry inspect output/revised.pptx
 ```
 
-也可以从空白画布做一张三节点图。绘舟保留原件，重复运行请换一个输出名。
+### Windows PowerShell
+
+```powershell
+git clone https://github.com/KaguraTart/FigFerry.git
+Set-Location FigFerry
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install ".[preview]"
+New-Item -ItemType Directory -Force output
+figferry doctor
+```
+
+### 先验证本地绘图
 
 ```sh
 figferry flow 任务输入 任务分配 航迹规划 -o output/route
-figferry edit output/route.drawio --page flow --id step2 --y 130 --fill "#ACEDDD" -o output/moved.drawio
+figferry inspect output/route.pptx
+figferry edit output/route.drawio --page flow --id step2 --y 130 --text 联合分配 -o output/moved.drawio
+figferry create examples/uav.json -o output/uav
 ```
 
-导出 PNG 时，PPTX 使用 LibreOffice，draw.io 文件使用 draw.io Desktop。绘舟会尝试用本机的微软雅黑渲染 draw.io 导出的 SVG。富文本等情况改用整页 PDF，检查报告会注明路径和可检测的替代字体。预览依赖独立安装，文件生成不需要打开编辑器。
+打开 `output/route.pptx` 和 `output/route.drawio`，分别拖动中间节点，核对两条线的端点。每次生成请选新文件名。绘舟只向新路径写入，输入文件保持原样。若需全篇统一已有 PPTX 的字体，可用 `figferry font input.pptx -o output/yahei.pptx`。
+
+- **复刻**　向支持图片输入的智能体提供原图。先量取比例和各区边界，再分区重建、检查和渲染。仅给照片、复杂纹理等小块位图，并记录原因。
+- **修改**　用 `inspect_figure` 获取页面、对象 ID 和 SHA-256，再用 `edit_figure` 修改文字、颜色或位置，另存后核对。组内对象请移动其顶层组合。
+- **创作**　短流程用 `create_flow`。分支、回路、表格和复杂图形先查 `diagram_schema`，再提交 `create_figure`。示意图不代表实验数据。
+
+## 安装到绘图软件
+
+### Microsoft PowerPoint
+
+只需要文件时，安装 Microsoft PowerPoint 后打开生成的 PPTX 即可。下面是 **Mac 实时加载项** 的安装方法。它用本机 HTTPS 端口 17646，与给智能体使用的 HTTP 端口分开。首次打开需要访问 Microsoft 托管的 Office.js。
+
+1. 准备一对覆盖 `localhost`、受这台 Mac 信任的开发证书和私钥。已有证书可跳到下一步。使用 Homebrew 和 [mkcert](https://github.com/FiloSottile/mkcert) 时，先了解 `mkcert -install` 会将本地开发 CA 加入信任库，再按需执行。不要分发私钥。
+2. 在已激活的环境中安装清单并启动本机服务。证书长期保留在原路径。
 
 ```sh
-figferry preview output/revised.pptx -o output/revised.png
-figferry preview output/moved.drawio -o output/moved.png
+brew install mkcert
+mkcert -install
+mkdir -p "$HOME/.figferry/certs"
+mkcert -cert-file "$HOME/.figferry/certs/localhost.crt" -key-file "$HOME/.figferry/certs/localhost.key" localhost 127.0.0.1
+figferry office setup --cert "$HOME/.figferry/certs/localhost.crt" --key "$HOME/.figferry/certs/localhost.key" --install
+figferry office host
 ```
 
-## 在智能体中调用
+3. 保持服务运行，若已配置后台服务则无需再启动。保存文稿后重新打开 PowerPoint，选择「开始 → 加载项 → 开发人员加载项 → 绘舟 · FigFerry」。不同版本也可能在「插入」下。若 macOS 限制写入容器，见[清单旁加载和升级](docs/powerpoint.md)。
+4. 在另一个已激活环境的终端执行下方命令。打开生成的测试文稿也可请求自动显示窗格。看到目标文稿和当前页，且检查返回 `officejs-context-sync` 才算完成实时连接。多份文稿同时连接时，在 inspect 后加 `--session` 和目标会话值。
 
 ```sh
-figferry bundle clients --workspace output
+figferry office starter -o output/start.pptx
+figferry office status
+figferry office inspect
 ```
 
-将 `clients` 中对应的配置片段合并到宿主，按宿主要求安装同目录的 `skills/figferry`。模板使用本机绝对路径，应保留在本机。也可以手动设置 stdio 启动命令 `figferry serve --workspace output`，工作区须已存在。详情见[八个客户端与控制权交接](docs/verification.md)。
+5. 生成智能体配置时添加 `--powerpoint`。窗格顶部的「中文 / English」即时切换并记住偏好，图中文字保持原文。实时修改请在 PowerPoint 中保存。当前页快照和整份文稿分开保存。普通导出文件不含自动加载请求。
 
-可以这样向智能体描述一次任务。
+### WPS 演示
 
-> 用绘舟画三阶段技术路线。依次为任务指派、航迹规划、协同调度。若有起降冲突，反馈到航迹规划。使用 16∶9，每个区域都核对连线与文字。保存 PPTX 和 draw.io，导出两张预览并说明未通过的检查。
+1. 安装 [WPS Office](https://www.wps.com/)，启用演示组件。无需复制 PowerPoint 的 XML 或安装宏。
+2. 让智能体用文件模式输出 `.pptx`。在 WPS 演示中选择「文件 → 打开」，选中例如 `output/route.pptx`。
+3. 试改文字、拖动中间节点，检查组合、表格与折线。另存时保留 `.pptx`，重新打开检查。修改前备份已有文稿。若出现错位，先核对微软雅黑和页面尺寸。
+4. 在智能体中继续修改时，把保存后的文件放入工作区，重新 inspect 获取新摘要。WPS 的窗口、拖动行为和往返保存效果仍需在目标版本验证。
 
-## 格式与边界
+### draw.io 和后台预览
 
-| 内容 | PowerPoint | draw.io |
-|---|---|---|
-| 文本和常用形状 | 原生文本框、自选图形 | 原生节点 |
-| 连线 | 绑定形状连接点 | 绑定源和目标单元格 |
-| 折线、填充多边形 | 可编辑自由曲线 | 可编辑自定义形状 |
-| 表格、单系列柱状图 | 原生表格和带数据的图表 | 可以拆分和编辑的图元组 |
-| 照片与纹理 | 局部嵌入并记录用途 | 局部嵌入并记录用途 |
+1. 安装 [draw.io Desktop](https://github.com/jgraph/drawio-desktop/releases) 与 [LibreOffice](https://www.libreoffice.org/download/download-libreoffice/)。macOS 可把应用拖进「应用程序」。使用网页版手动打开文件时，请先确认材料允许交给网页处理。
+2. 运行 `figferry doctor`。找不到程序时，在启动智能体的环境中把 `FIGFERRY_DRAWIO` 和 `FIGFERRY_SOFFICE` 指向两个实际可执行文件。Mac 常用路径为 `/Applications/draw.io.app/Contents/MacOS/draw.io` 和 `/Applications/LibreOffice.app/Contents/MacOS/soffice`。
+3. 选择「文件 → 打开」加载 `output/route.drawio`，移动节点、双击标签，保存后重新读回。后台预览用下面的命令。
 
-新建与重建的文字统一指定微软雅黑（Microsoft YaHei）。项目不分发字体。缺字库的系统可能替换显示字体。原生文件的结构检查、PNG 导出和人工或模型视觉复核分别记录。
+```sh
+figferry preview output/route.pptx -o output/route.png
+figferry preview output/route.drawio -o output/route-diagram.png
+```
 
-[场景与示例](figferry/skills/figferry/references/scene.md) · [开发路线](docs/roadmap.md) · [贡献说明](CONTRIBUTING.md) · [第三方说明](THIRD_PARTY.md)
+文件中的可编辑文字统一指定 **微软雅黑 Microsoft YaHei**，包括中英文、表格和图表。项目不分发字体。可以用 `FIGFERRY_FONT_DIR` 指向本机合法取得的 `msyh.ttc` 和 `msyhbd.ttc` 所在目录。缺字体时不同软件可能替换显示。先检查预览报告里的实际字体，再检查图像本身。
+
+## 安装到智能体
+
+先创建工作区，再生成对应的配置。以下命令中的 `clients` 需要是一个新目录。只做文件处理时去掉 `--powerpoint`。每个目录有该宿主的配置和 `skills/figferry`，将 Skill 目录整体复制到客户端的技能目录，或通过它的技能导入入口安装。只支持工具的宿主可直接调用 MCP。安装 Skill 不会自动注册 MCP。
+
+```sh
+figferry bundle clients --workspace output --powerpoint
+figferry config workbuddy --workspace output --powerpoint
+```
+
+配置由当前虚拟环境生成，`command` 是 Python 的绝对路径，`args` 是逐项传入的参数列表。路径含空格时仍保留为一个参数。合并同名字段，保留其他服务器设置。启用后重新加载客户端，新建对话并调用 `status`，检查版本、工作区、渲染器及 `powerpoint_enabled`。
+
+### WorkBuddy
+
+1. 安装并登录 WorkBuddy，进入「插件 → MCP 服务器 → 配置 MCP」。选择用户级或项目级配置，参考 [WorkBuddy 官方指南](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/MCP-Guide)。
+2. 将 `clients/workbuddy/.mcp.json` 中的 `mcpServers.figferry` 合入客户端当前打开的配置。图形界面逐项填写时，名称用 `figferry`，传输用 stdio，命令和参数照生成的内容填写。隐藏文件在 Mac 访达中可用 Command + Shift + . 显示。
+3. 部分命令行版本使用 `~/.workbuddy/.mcp.json`，桌面版文档也列出 `~/.workbuddy/mcp.json`。以客户端「配置 MCP」打开的实际文件为准，避免在两个作用域重复注册。
+4. 启用该服务器，刷新工具，确认出现 `create_flow` 和 `inspect_figure`。若只加载到部分工具，重新加载后开新对话。命令行组件的连通与绘图已验，桌面聊天仍需用户版本验证。
+
+### 豆包桌面版
+
+优先选本机 **HTTP / Streamable HTTP**。不同版本的自定义连接器入口和请求头支持可能不同。[桌面版配置示例](https://wefeather.cn/guide/mcp)来自第三方。绘舟的接口经过本机协议测试，尚待在豆包聊天中验收。
+
+1. 安装并登录桌面客户端。在激活环境中启动下方服务，保持终端运行。它只监听 `127.0.0.1:17647`，首次启动生成仅供本机使用的授权值。
+2. 另开终端，复制完整授权值。Mac 用下方 `pbcopy`，Windows PowerShell 可用 `Get-Content -Raw "$HOME/.figferry/http.authorization" | Set-Clipboard`。不要粘贴到聊天、截图或公开文档。
+
+```sh
+figferry serve --workspace output --client doubao --transport streamable-http --powerpoint
+# 另一个 Mac 终端
+pbcopy < "$HOME/.figferry/http.authorization"
+```
+
+3. 打开「设置 → 插件·技能·连接器 → 连接器 → 添加」，选择自定义 MCP。填好表格中的字段，保存并在个人连接器中开启。
+
+| 字段 | 填写内容 |
+| --- | --- |
+| 名称 | `FigFerry` |
+| 传输 | HTTP 或 Streamable HTTP |
+| 服务地址 | `http://127.0.0.1:17647/mcp` |
+| 自定义 Header 名 | `Authorization` |
+| 自定义 Header 值 | 粘贴刚复制的完整内容，包含一次 `Bearer ` 前缀 |
+
+4. 在新对话中选中该连接器，请它调用 `status` 和 `create_flow`。401 常见于漏填或重复填写 Bearer。403 请检查主机地址和客户端来源限制。若宿主只支持云端地址，无法访问电脑回环端口。支持本机 stdio 的版本也可以使用 `clients/doubao/stdio-template.json`。不要为接入而公开端口或移除鉴权。
+
+### DeepSeek Harness（DSH）
+
+1. 安装 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 并启动一次需要的 profile。桌面与 Web 各自加载配置。执行 `figferry config dsh --workspace output --powerpoint` 可查看桌面模板。
+2. 在 MCP 管理面板添加名为 `figferry` 的 stdio 服务，或把 `clients/dsh/cordis.patch.yml` 的 `mcp-manager → config → servers → figferry` 条目合入当前 profile 的同一位置。默认目录示例为 `~/.dsh/profiles/desktop/cordis.patch.yml` 和 `~/.dsh/profiles/web/cordis.patch.yml`。自定义 `DSH_HOME` 时改用对应目录。
+3. 重载相应 profile，确认服务器启用，调用 `mcp__figferry__status`。无界面模式使用独立的 `clients/dsh-headless/figferry.patch.yml`，向已有的 headless 启动命令添加 `--patch "$PWD/clients/dsh-headless/figferry.patch.yml"`。避免和内置管理器重复注册。参见 [MCP 管理器](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-manager/README.md)和[独立客户端](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md)。
+
+### 其他客户端
+
+| 宿主 | 配置操作 |
+| --- | --- |
+| Claude Code | 把 `clients/claude/.mcp.json` 的服务器项合入项目 `.mcp.json`，打开受信任项目并启用 |
+| OpenCode | 把 `clients/opencode/opencode.json` 的 `mcp.figferry` 合入当前 `opencode.json`，启用 local 服务 |
+| Kimi Code、MiniMax Code、Qoder | 分别从 `clients/kimi`、`clients/minimax`、`clients/qoder` 取 `mcpServers.figferry`，合入客户端的本地 MCP 配置。提供模板，待实机核验 |
+
+## 直接在 PowerPoint 窗格发送修改要求
+
+1. 开启绘舟窗格。在选定智能体的对话中发送下方提示。也可展开「怎样连接智能体？」复制接收提示。
+
+> 请持续调用绘舟的 powerpoint_receive 等待我的请求，每次最多等 30 秒。收到后核对 session、文稿和当前页，重新 inspect，按要求完成并复核。用 powerpoint_reply 携带收到的 id 回复，最后释放控制权。页面变化时先停止写入并说明。
+
+2. 在窗格的 MCP 下拉框选中对应会话，输入要求，例如「把标题改为航迹规划」，点击「发送」。只有主动调用接收工具的会话会出现在列表中。相同客户端的不同会话有不同后缀。
+3. 「等待领取」可以撤回。「已领取」表示客户端取到请求，「已回复」表示客户端提交了回复。请核对修改结果并保存。暂停接收会停止新绘图命令，已领取的任务仍需在宿主中停止。客户端停止轮询后，窗格不能主动唤醒它，可以用「复制指令」手动交接。
+4. 提交的信息含指令、会话和页面标识、文稿名。每个窗格同一时间保留一个请求。排队 5 分钟后过期，领取或回复后保留 10 分钟。消息暂存在本机服务内存，服务重启即清除。宿主可以另存对话或把内容发送给模型服务。
+
+### 多端接力与首次测试
+
+stdio 由各客户端分别启动，HTTP 由客户端连接本机服务。多端可同时读取。写入共享同一个用户状态目录，持有人空闲 120 秒后释放。先用 `control` 查询，必要时 `acquire`。交接前 `release`，只在用户明确要求时 `takeover`。正在执行的写入会先完成。接管后重新检查页面和版本。
+
+> 请调用绘舟 status，输出工作区和字体。用 create_flow 生成“输入、分配、复核”三个节点，文件名带当前时间。分别检查 PPTX 和 draw.io 的两条连线，生成 PNG。最后释放控制权。
+
+## 安全信息
+
+作者：KaguraTart
+
+任务窗格和清单展示作者或发布者信息。此字段不代表 Microsoft 签名认证。只在可信文稿开启实时访问。文件工具限定工作区，带 `--powerpoint` 的客户端可以访问另行配对的实时文稿。保护 `~/.figferry` 中的清单、凭据以及证书。不要把私有图、模型配置或本机绝对路径提交到仓库。
+
+[实时工具和故障处理](docs/powerpoint.md) · [实测范围](docs/verification.md) · [开发计划](docs/roadmap.md) · [贡献](CONTRIBUTING.md) · [第三方说明](THIRD_PARTY.md)

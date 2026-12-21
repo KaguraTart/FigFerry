@@ -5,11 +5,201 @@ const sid = Array.from(crypto.getRandomValues(new Uint8Array(16)), v=>v.toString
 const wait = ms => new Promise(r=>setTimeout(r,ms));
 let paused=false, brief={}, lastProbe=0;
 const api = v => Office.context.requirements.isSetSupported("PowerPointApi",v);
-function show(ok, state, hint){
-  document.body.dataset.active=ok?"yes":"no";
-  $("indicator").textContent=ok?"已连接":"尚未连接";
-  $("state").textContent=state; $("hint").textContent=hint;
+const translations = {
+  "绘舟 FigFerry": "FigFerry",
+  "修改当前页": "Edit this slide",
+  "发送": "Send",
+  "复制指令": "Copy request",
+  "撤回": "Cancel",
+  "怎样连接智能体？": "How do I connect an agent?",
+  "请在智能体中发送下方提示。接收开启后，在上方选择对应会话。": "Send this prompt to the agent, then choose its session above.",
+  "请用绘舟持续调用 powerpoint_receive 等待我的请求。领取后核对文稿和页面，按要求修改，用 powerpoint_reply 回复并释放控制权。": "Keep calling FigFerry powerpoint_receive for my requests. Check the presentation and slide first, make the requested change, reply with powerpoint_reply and release control.",
+  "复制接收提示": "Copy listening prompt",
+  "发送会将指令、文稿名、页标识和会话标识交给选中的智能体。宿主可能将内容交给模型服务。": "The selected agent receives your message, filename, slide ID and session ID. Its host may share them with its model provider.",
+  "选择智能体": "Choose agent",
+  "例如，将标题改为“航迹规划”": "For example, change the title to Flight planning",
+  "等待智能体接入": "Waiting for an agent",
+  "等待领取": "Queued",
+  "已领取": "Received",
+  "已回复": "Answered",
+  "已复制": "Copied",
+  "请手动复制所选文字": "Copy the selected text manually",
+  "请先填写修改要求": "Enter a request first",
+  "发送中…": "Sending…",
+  "发送失败，请核对页面和接收状态": "Send failed. Check the slide and receiver.",
+  "请求已过期或已撤回": "Expired or cancelled",
+  "请先恢复接收": "Resume to send a request",
+  "接收方已离线，请重新选择": "Agent offline. Choose another session.",
+  "请在上方选择智能体": "Select an agent above",
+  "指令只发给所选会话": "Sent only to this session",
+  "正在等待接收": "Ready to send",
+  "暂未连接": "Offline",
+  "上一页的请求": "Request from another slide",
+  "绘舟 · FigFerry": "FigFerry",
+  "PowerPoint 科研绘图": "Scientific figures in PowerPoint",
+  "文稿": "Presentation",
+  "当前页": "Slide",
+  "连接方式": "Connection",
+  "默认字体": "Font",
+  "微软雅黑": "Microsoft YaHei",
+  "上次调用": "Last client",
+  "完成后请保存文稿。关闭窗格即可断开连接。": "Save your presentation when done. Close this pane to disconnect.",
+  "安全信息": "Security information",
+  "作者：KaguraTart": "Author · KaguraTart",
+  "查看开源代码": "View source code",
+  "此加载项可读写当前文稿。只在受信任的文稿中启用绘舟。": "This add-in can read and write this presentation. Use it only with presentations you trust.",
+  "绘舟通过本机服务接收指令。宿主智能体可能将工具结果发送给其模型服务。不要公开配对清单或连接地址。": "Commands arrive through a local service. Your agent may send tool results to its model provider. Keep the pairing manifest and connection URL private.",
+  "已连接": "Connected",
+  "尚未连接": "Disconnected",
+  "正在核对窗口": "Checking PowerPoint",
+  "等待 Office.js": "Loading Office.js",
+  "请保持任务窗格打开。": "Keep the task pane open.",
+  "尚未执行操作": "No requests yet",
+  "暂停接收": "Pause",
+  "恢复接收": "Resume",
+  "已暂停": "Paused",
+  "不再接收新指令。": "New commands are paused.",
+  "已读取当前页": "Read selected slide",
+  "已修改并读回文本": "Updated and verified text",
+  "已插入并核对新页": "Inserted and verified slide",
+  "已导出页面预览": "Exported preview",
+  "已导出幻灯片": "Exported slide",
+  "本机": "Local",
+  "等待绘图指令": "Ready for drawing",
+  "已核对当前窗口，切换页面后请重新检查。": "Connected to this presentation. Inspect again after changing slides.",
+  "已移动并核对位置": "Moved and verified position",
+  "请选择一个顶层图形或组合。": "Select a top-level shape or group.",
+  "正在执行": "Working",
+  "请在 PowerPoint 中打开绘舟": "Open FigFerry in PowerPoint",
+  "请使用本机生成的加载项清单。": "Use the manifest generated on this computer.",
+  "等待本机服务": "Waiting for the local service",
+  "Office.js 尚未载入": "Office.js is unavailable",
+  "请检查连接并重新打开加载项。": "Check your connection and reopen the add-in.",
+  "请选择一页": "Select one slide",
+  "未命名演示文稿": "Untitled presentation",
+  "当前演示文稿": "Current presentation",
+  "请在 PowerPoint 中选中一张幻灯片。": "Select one slide in PowerPoint.",
+  "任务窗格已发生变化。": "Task pane changed.",
+  "文稿或当前页已变化，请重新检查。": "The presentation or selected slide changed. Inspect again.",
+  "当前 PowerPoint 版本不支持此操作。": "This PowerPoint version does not support this operation.",
+  "已切换页面。": "Slide selection changed.",
+  "插入结果不明确，请先核对文稿，避免重复。": "Insert result uncertain. Inspect the presentation before retrying.",
+  "已插入，请选中新页核对。": "Inserted. Select the new slide to verify it.",
+  "请选择单行、单一字体的文本对象。": "Choose a single-line label with one font.",
+  "写入尚未确认，请重新检查当前页。": "Write unconfirmed. Inspect the selected slide.",
+  "未知操作": "Unknown action",
+  "绘舟已暂停。": "FigFerry is paused.",
+  "请核对清单与服务。": "Check the manifest and the local service."
+};
+let lang = "zh";
+try { lang = localStorage.getItem("figferry.language") || (/^en/i.test(navigator.language)?"en":"zh"); } catch {}
+const tr = label => lang==="en" ? (translations[label] || label) : label;
+const display={indicator:"正在核对窗口",state:"等待 Office.js",hint:"请保持任务窗格打开。",last:"尚未执行操作",time:null};
+let agents=[], task=null, online=false, sending=false, note="", noticeTimer;
+let lastMenu="";
+const states={queued:"等待领取",received:"已领取",answered:"已回复"};
+function notice(text){
+  note=text;clearTimeout(noticeTimer);chat();
+  noticeTimer=setTimeout(()=>{note="";chat();},4000);
 }
+function chat(){
+  const select=$("agent");
+  const signature=JSON.stringify([lang,agents]);
+  if(signature!==lastMenu){
+    const previous=select.value;
+    select.replaceChildren(new Option("MCP · "+tr("选择智能体"),""));
+    for(const a of agents){
+      select.add(new Option("MCP · "+a.label,a.id));
+    }
+    select.value=agents.some(a=>a.id===previous)?previous:"";
+    lastMenu=signature;
+  }
+  const busy=task && task.state!=="answered";
+  const ready=online && !paused && !!brief.page;
+  $("prompt").placeholder=tr("例如，将标题改为“航迹规划”");
+  $("send").disabled=!!(sending||busy||!ready||!select.value||!$("prompt").value.trim());
+  $("cancel").hidden=!task||task.state!=="queued";
+  $("cancel").disabled=sending;
+  select.disabled=!!(busy||sending);
+  $("thread").hidden=!task;
+  $("question").textContent=task?task.text:"";
+  $("answer").textContent=task?.answer||"";
+  let status=select.value?"指令只发给所选会话":agents.length?"请在上方选择智能体":"等待智能体接入";
+  if(!online)status="暂未连接";
+  if(paused)status="请先恢复接收";
+  if(task)status=states[task.state];
+  if(task && task.page!==brief.page)status="上一页的请求";
+  if(sending)status="发送中…";
+  $("delivery").textContent=note?tr(note):tr(status)+(task?" · "+task.agent:"");
+}
+function refreshMail(data){
+  if(!data.agents)return;
+  const previous=task;
+  agents=data.agents;task=data.request||null;
+  if(previous && !task && previous.state!=="answered")notice("请求已过期或已撤回");
+  chat();
+}
+async function transmit(cancel){
+  if(sending || (!cancel && $("send").disabled))return;
+  const text=$("prompt").value.trim();
+  const selected=$("agent").value;
+  const page=brief.page;
+  sending=true;chat();
+  try{
+    if(!cancel){
+      await PowerPoint.run(async ctx=>{await current(ctx);});
+      if(!page || page!==brief.page || paused)throw Error("page");
+    }
+    const response=await post("/message",cancel?{cancel:task.id}:{page,document:brief.document,agent:selected,text});
+    refreshMail(response);
+    if(!cancel && $("prompt").value.trim()===text)$("prompt").value="";
+  }catch{notice("发送失败，请核对页面和接收状态");}
+  finally{sending=false;chat();}
+}
+async function copyText(selector){
+  const node=$(selector), value=(node.value||node.textContent||"").trim();
+  if(!value)return notice("请先填写修改要求");
+  try{await navigator.clipboard.writeText(value);notice("已复制");}
+  catch{
+    if(node.select)node.select();
+    else{
+      const r=document.createRange();r.selectNodeContents(node);
+      const s=window.getSelection();s.removeAllRanges();s.addRange(r);
+    }
+    notice(document.execCommand("copy")?"已复制":"请手动复制所选文字");
+  }
+}
+$("agent").onchange=chat;
+$("prompt").oninput=chat;
+$("send").onclick=()=>transmit(false);
+$("cancel").onclick=()=>transmit(true);
+$("copy").onclick=()=>copyText("prompt");
+$("copyPair").onclick=()=>copyText("pairHint");
+
+function paint(){
+  chat();
+  document.documentElement.lang=lang==="en"?"en":"zh-CN";
+  document.title=tr("绘舟 · FigFerry");
+  $("language").value=lang;
+  for(const node of document.querySelectorAll("[data-label]"))node.textContent=tr(node.dataset.label);
+  for(const id of ["indicator","state","hint","last"])$(id).textContent=tr(display[id]);
+  if(display.time)$("last").textContent+=" · "+display.time.toLocaleTimeString(document.documentElement.lang);
+  $("toggle").textContent=tr(paused?"恢复接收":"暂停接收");
+  if(brief.document) $("doc").textContent=tr(brief.document);
+  if(brief.document&&!brief.page)$("page").textContent=tr("请选择一页");
+}
+$("language").onchange=event=>{
+  lang=event.target.value==="en"?"en":"zh";
+  try{localStorage.setItem("figferry.language",lang);}catch{}
+  paint();
+};
+function show(ok, state, hint){
+  online=ok;
+  document.body.dataset.active=ok?"yes":"no";
+  Object.assign(display,{indicator:ok?"已连接":"尚未连接",state,hint});
+  paint();
+}
+paint();
 function label(){
   const url = Office.context.document.url || "";
   try {return decodeURIComponent(url.split(/[\\/]/).pop().split("?")[0]) || "未命名演示文稿";}
@@ -17,7 +207,7 @@ function label(){
 }
 async function post(path, payload){
   const res = await fetch(path,{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json","X-FigFerry":pair},body:JSON.stringify({session:sid,...payload})});
-  if(!res.ok) throw Error("本机服务返回 "+res.status+"，请核对清单与服务。");
+  if(!res.ok) throw Error("HTTP "+res.status+" · "+tr("请核对清单与服务。"));
   return res.json();
 }
 async function current(ctx){
@@ -28,16 +218,16 @@ async function current(ctx){
   const ids=all.items.map(s=>s.id);
   const slide=selection.items.length===1?selection.items[0]:null;
   brief={document:label(),page:slide?slide.id:null,count:ids.length,
-    capabilities:{inspect:api("1.4"),edit:api("1.4"),insert:api("1.5"),preview:api("1.8"),export:api("1.8")}};
-  $("doc").textContent=brief.document;
-  $("page").textContent=slide?(ids.indexOf(slide.id)+1)+" / "+ids.length:"请选择一页";
+    capabilities:{inspect:api("1.4"),edit:api("1.4"),move:api("1.4"),insert:api("1.5"),preview:api("1.8"),export:api("1.8")}};
+  $("doc").textContent=tr(brief.document);
+  $("page").textContent=slide?(ids.indexOf(slide.id)+1)+" / "+ids.length:tr("请选择一页");
   lastProbe=Date.now();
   return {slide,ids};
 }
 const textShape = s=>["TextBox","GeometricShape"].includes(s.type);
 async function snapshot(ctx,focus){
   const {slide,ids}=focus;
-  if(!slide) throw Error("请在 PowerPoint 中选中一张幻灯片。");
+  if(!slide) throw Error(tr("请在 PowerPoint 中选中一张幻灯片。"));
   const shapes=slide.shapes;
   shapes.load("items/id,items/name,items/type,items/left,items/top,items/width,items/height");
   await ctx.sync();
@@ -58,38 +248,54 @@ async function snapshot(ctx,focus){
   return {...brief,revision,objects,session:sid};
 }
 async function execute(cmd){
-  if(cmd.session!==sid) throw Error("任务窗格已发生变化。");
+  if(cmd.session!==sid) throw Error(tr("任务窗格已发生变化。"));
   return PowerPoint.run(async ctx=>{
     const focus=await current(ctx);
     const info=await snapshot(ctx,focus);
     if(cmd.action==="inspect") return info;
-    if(info.revision!==cmd.revision)throw Error("文稿或当前页已变化，请重新检查。");
-    if(!brief.capabilities[cmd.action])throw Error("当前 PowerPoint 版本不支持此操作。");
+    if(info.revision!==cmd.revision)throw Error(tr("文稿或当前页已变化，请重新检查。"));
+    if(!brief.capabilities[cmd.action])throw Error(tr("当前 PowerPoint 版本不支持此操作。"));
     const again=await current(ctx);
-    if(!again.slide || again.slide.id!==focus.slide.id)throw Error("已切换页面。");
+    if(!again.slide || again.slide.id!==focus.slide.id)throw Error(tr("已切换页面。"));
     if(cmd.action==="insert"){
       ctx.presentation.insertSlidesFromBase64(cmd.data,{targetSlideId:focus.slide.id,formatting:"KeepSourceFormatting"});
       await ctx.sync();
       const updated=await current(ctx);
       const added=updated.ids.filter(id=>!focus.ids.includes(id));
-      if(added.length!==1)throw Error("插入结果不明确，请先核对文稿，避免重复。");
+      if(added.length!==1)throw Error(tr("插入结果不明确，请先核对文稿，避免重复。"));
       ctx.presentation.setSelectedSlides([added[0]]);
       await ctx.sync();
       const read=await current(ctx);
-      if(!read.slide || read.slide.id!==added[0]) throw Error("已插入，请选中新页核对。");
+      if(!read.slide || read.slide.id!==added[0]) throw Error(tr("已插入，请选中新页核对。"));
       return {...await snapshot(ctx,read),inserted:added[0],saved:false};
+    }
+    if(cmd.action==="move"){
+      const index=info.objects.findIndex(o=>o.id===cmd.id);
+      const item=info.objects[index];
+      if(!item || !["TextBox","GeometricShape","Group","Table","Image"].includes(item.type) ||
+        ![cmd.x,cmd.y].every(v=>Number.isFinite(v)&&v>=0&&v<=4032))
+        throw Error(tr("请选择一个顶层图形或组合。"));
+      const shape=focus.slide.shapes.items[index];
+      shape.left=cmd.x;
+      shape.top=cmd.y;
+      await ctx.sync();
+      const after=await snapshot(ctx,await current(ctx));
+      const changed=after.objects.find(o=>o.id===cmd.id);
+      if(after.page!==info.page || !changed || Math.abs(changed.bounds[0]-cmd.x)>0.05 ||
+         Math.abs(changed.bounds[1]-cmd.y)>0.05)throw Error(tr("写入尚未确认，请重新检查当前页。"));
+      return {...after,changed,saved:false};
     }
     if(cmd.action==="edit"){
       const index=info.objects.findIndex(o=>o.id===cmd.id);
       const found=info.objects[index];
-      if(!found || found.text===undefined || !found.font || /[\n\r]/.test(found.text))throw Error("请选择单行、单一字体的文本对象。");
+      if(!found || found.text===undefined || !found.font || /[\n\r]/.test(found.text))throw Error(tr("请选择单行、单一字体的文本对象。"));
       const range=focus.slide.shapes.items[index].textFrame.textRange;
       range.text=cmd.text;
       range.font.name="Microsoft YaHei";
       await ctx.sync();
       const after=await snapshot(ctx,await current(ctx));
       const item=after.objects.find(o=>o.id===cmd.id);
-      if(after.page!==info.page || !item || item.text!==cmd.text || !["Microsoft YaHei","微软雅黑"].includes(item.font))throw Error("写入尚未确认，请重新检查当前页。");
+      if(after.page!==info.page || !item || item.text!==cmd.text || !["Microsoft YaHei","微软雅黑"].includes(item.font))throw Error(tr("写入尚未确认，请重新检查当前页。"));
       return {...after,changed:item,saved:false};
     }
     if(cmd.action==="preview" || cmd.action==="export"){
@@ -97,31 +303,33 @@ async function execute(cmd){
       await ctx.sync();
       return {session:sid,page:focus.slide.id,revision:info.revision,data:value.value};
     }
-    throw Error("未知操作");
+    throw Error(tr("未知操作"));
   });
 }
-$("toggle").onclick=()=>{paused=!paused;$("toggle").textContent=paused?"恢复接收":"暂停接收";
- if(paused)show(false,"已暂停","不再接收新指令。");};
+$("toggle").onclick=()=>{paused=!paused;paint();
+ if(paused)show(false,"已暂停","不再接收新指令。");else show(false,"正在核对窗口","请保持任务窗格打开。");};
 async function start(info){
   if(info.host!==Office.HostType.PowerPoint || !pair) return show(false,"请在 PowerPoint 中打开绘舟","请使用本机生成的加载项清单。");
   while(true){
     if(paused){await wait(500);continue;}
     try{
       if(Date.now()-lastProbe>8000) await PowerPoint.run(async ctx=>{await current(ctx);});
-      const {id,command}=await post("/poll",brief);
+      const packet=await post("/poll",brief);
+      if(!sending)refreshMail(packet);
+      const {id,command}=packet;
       if(!paused)show(true,"等待绘图指令","已核对当前窗口，切换页面后请重新检查。");
       if(!command) continue;
       let result;
       try{
-        if(paused)throw Error("绘舟已暂停。");
-        $("caller").textContent=command.client || "本机";
-        $("state").textContent="正在执行";
+        if(paused)throw Error(tr("绘舟已暂停。"));
+        $("caller").textContent=command.client || tr("本机");
+        display.state="正在执行";paint();
         const data=await execute(command);
         result={ok:true,backend:"officejs-context-sync",...data};
-        $("last").textContent=({inspect:"已读取当前页",edit:"已修改并读回文本",insert:"已插入并核对新页",preview:"已导出页面预览",export:"已导出幻灯片"})[command.action]+" · "+new Date().toLocaleTimeString();
+        display.last=({inspect:"已读取当前页",move:"已移动并核对位置",edit:"已修改并读回文本",insert:"已插入并核对新页",preview:"已导出页面预览",export:"已导出幻灯片"})[command.action];display.time=new Date();paint();
       }catch(e){
         result={error:String(e.message||e)+" "+String(e.debugInfo?.errorLocation||"")};
-        $("last").textContent=result.error;
+        display.last=result.error;display.time=null;paint();
       }
       await post("/finish",{id,result});
     }catch(e){show(false,"等待本机服务",String(e.message||e));await wait(2600);}

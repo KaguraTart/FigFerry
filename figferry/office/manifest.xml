@@ -2,11 +2,11 @@
 <OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="TaskPaneApp">
   <Id>986018aa-53dc-4fd2-98ad-d5623406c299</Id>
-  <Version>0.1.0.2</Version>
-  <ProviderName>FigFerry</ProviderName>
+  <Version>0.1.0.3</Version>
+  <ProviderName>KaguraTart</ProviderName>
   <DefaultLocale>zh-CN</DefaultLocale>
-  <DisplayName DefaultValue="绘舟 · FigFerry" />
-  <Description DefaultValue="核对当前页，在 PowerPoint 中绘制、检查与修改原生科研图。" />
+  <DisplayName DefaultValue="绘舟 · FigFerry"><Override Locale="en-US" Value="FigFerry"/><Override Locale="en-GB" Value="FigFerry"/></DisplayName>
+  <Description DefaultValue="核对当前页，在 PowerPoint 中绘制、检查与修改原生科研图。"><Override Locale="en-US" Value="Draw, inspect and edit native scientific figures on the selected PowerPoint slide."/></Description>
   <IconUrl DefaultValue="https://localhost:17646/icon-32.png" />
   <HighResolutionIconUrl DefaultValue="https://localhost:17646/icon-64.png" />
   <SupportUrl DefaultValue="https://github.com/KaguraTart/FigFerry" />

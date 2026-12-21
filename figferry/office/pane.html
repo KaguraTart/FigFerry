@@ -8,12 +8,38 @@
 <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
 <script src="pane.js" defer></script>
 </head>
-<body>
-<header><img alt="" src="icon-64.png" width="46" height="46"><div><h1>绘舟 <span>FigFerry</span></h1><small>PowerPoint 科研绘图</small></div></header>
+<body class="sidebar">
+<header><div class="logo"><svg class="sail" viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="sky" x2=".2" y2="1"><stop stop-color="#8EC6F0"/><stop offset="1" stop-color="#5287CA"/></linearGradient></defs><path fill="url(#sky)" d="M6 28 23 3v25zm21 0V10l15 18zM3 31h42l-8 9H11z"/></svg></div><h1 data-label="绘舟 FigFerry"></h1>
+<select id="language" aria-label="语言 / Language"><option value="zh">中文</option><option value="en">English</option></select></header>
 <main>
-<section><small id="indicator">正在核对窗口</small><h2 id="state">等待 Office.js</h2><p id="hint">请保持任务窗格打开。</p></section>
-<dl><dt>文稿</dt><dd id="doc">—</dd><dt>当前页</dt><dd id="page">—</dd><dt>连接方式</dt><dd>Office.js · context.sync()</dd><dt>默认字体</dt><dd>微软雅黑</dd><dt>上次调用</dt><dd id="caller">—</dd></dl>
-<p id="last" role="status">尚未执行操作</p>
-<button type="button" id="toggle">暂停接收</button>
-<p class="note">仅与本机绘舟服务通信。完成后请保存文稿。关闭此窗格即可断开连接。</p>
+<section class="card" aria-live="polite">
+<div class="row"><span id="indicator"></span>
+<select class="agent-select" aria-label="MCP 智能体 / MCP agent" id="agent"></select></div>
+<h2 id="state"></h2><p id="hint"></p>
+</section>
+<dl class="card">
+<div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm8 0v6h5M9 13h6m-6 4h6"/></svg><span data-label="文稿"></span></dt><dd id="doc">—</dd></div>
+<div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6q0-2 2-2h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2zm0 3h18"/></svg><span data-label="当前页"></span></dt><dd id="page">—</dd></div>
+<div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-4m-3-4 7 7m-6-6 3-3m2 7 3-3m-3-5 5-5 4 4-5 5zM18 6l4-4"/></svg><span data-label="连接方式"></span></dt><dd>Office.js · context.sync()</dd></div>
+<div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 12 4l8 16M7 14h10"/></svg><span data-label="默认字体"></span></dt><dd data-label="微软雅黑"></dd></div>
+<div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8.5 8.5 0 1 1 1.2 7M4 5v6h6m2-4v5l4 3"/></svg><span data-label="上次调用"></span></dt><dd id="caller">—</dd></div>
+</dl>
+<p id="last" role="status"></p>
+<section class="card chat">
+<div class="row"><label for="prompt" data-label="修改当前页"></label><button type="button" id="copy" class="quiet" data-label="复制指令"></button></div>
+<div id="thread" hidden><p id="question"></p><p id="answer"></p></div>
+<textarea rows="2" maxlength="3000" id="prompt"></textarea>
+<div class="row"><span role="status" id="delivery"></span><button type="button" id="cancel" class="quiet" data-label="撤回" hidden></button><button type="button" id="send" data-label="发送"></button></div>
+<details id="guide"><summary data-label="怎样连接智能体？"></summary>
+<p data-label="请在智能体中发送下方提示。接收开启后，在上方选择对应会话。"></p>
+<p id="pairHint" data-label="请用绘舟持续调用 powerpoint_receive 等待我的请求。领取后核对文稿和页面，按要求修改，用 powerpoint_reply 回复并释放控制权。"></p>
+<button type="button" id="copyPair" class="quiet" data-label="复制接收提示"></button></details>
+</section>
+<button type="button" id="toggle" class="btn-pause"></button>
+<details id="security"><summary data-label="安全信息"></summary>
+<strong data-label="作者：KaguraTart"></strong>
+<p data-label="此加载项可读写当前文稿。只在受信任的文稿中启用绘舟。"></p>
+<p data-label="发送会将指令、文稿名、页标识和会话标识交给选中的智能体。宿主可能将内容交给模型服务。"></p>
+<p data-label="完成后请保存文稿。关闭窗格即可断开连接。"></p>
+<a href="https://github.com/KaguraTart/FigFerry" target="_blank" rel="noopener noreferrer" data-label="查看开源代码"></a></details>
 </main></body></html>

@@ -9,7 +9,7 @@ from defusedxml.ElementTree import fromstring
 
 from . import FONT
 from .assets import raster
-from .model import SITES, ports
+from .model import SITES, endpoints, ports
 
 SCALE = 4 / 3
 LIMIT = 48 * 1024 * 1024
@@ -53,8 +53,14 @@ def draw_data(root, n, parent, x, y):
         for row, items in enumerate(n.cells):
             for col, label in enumerate(items):
                 fill = (n.stroke or "#11796D") if row == 0 else n.fill or "#E2F5EF"
-                cell_style = n if row else n.model_copy(update={"color": "#FFFFFF", "bold": True})
-                fmt = text_style(cell_style) + style(fillColor=fill, strokeColor="#FFFFFF")
+                cell_style = (
+                    n if row else n.model_copy(update={"color": n.header_color, "bold": True})
+                )
+                fmt = text_style(cell_style) + style(
+                    fillColor=fill,
+                    strokeColor=n.grid_color or "#FFFFFF",
+                    strokeWidth=px(n.line_width) if n.grid_color else "1",
+                )
                 vertex(root, f"{n.id}:cell:{row}:{col}", n.id, label, fmt, col * w, row * h, w, h)
     else:
         w = n.w / len(n.values)
@@ -150,15 +156,19 @@ def render(scene, path, folder):
                 data = base64.b64encode(raster(folder, n)).decode()
                 attrs = "shape=image;imageAspect=0;image=data:image/png," + data + ";"
             else:
-                prefix = {"diamond": "rhombus;", "ellipse": "ellipse;", "text": "text;"}.get(
-                    n.kind, ""
-                )
+                prefix = {
+                    "triangle": "triangle;direction=north;",
+                    "diamond": "rhombus;",
+                    "ellipse": "ellipse;",
+                    "text": "text;",
+                }.get(n.kind, "")
                 if n.kind == "path":
                     prefix = stencil(n)
                 attrs = (
                     prefix
                     + text_style(n)
                     + style(
+                        fillOpacity=round(n.opacity * 100),
                         rounded=int(n.kind == "round"),
                         arcSize=12 if n.radius is None else n.radius * 100,
                         dashed=int(n.dashed),
@@ -167,10 +177,13 @@ def render(scene, path, folder):
                         fillColor=n.fill or "none",
                     )
                 )
+            if n.rotation:
+                attrs += style(rotation=n.rotation)
             cell = vertex(root, n.id, parent, n.text, attrs, x, y, n.w, n.h)
             if n.reason:
                 cell.set("rasterReason", n.reason)
-        nodes = {n.id: n for n in p.nodes}
+        nodes = endpoints(p)
+        layers = {c.get("id"): c for c in root}
         for e in p.edges:
             a, b = ports(nodes[e.source], nodes[e.target], e)
             st = style(
@@ -180,7 +193,11 @@ def render(scene, path, folder):
                 dashed=int(e.dashed),
                 strokeColor=e.color,
                 strokeWidth=px(e.width),
-                endArrow="block" if e.arrow else "none",
+                startArrow="block" if e.arrow and e.reverse else "none",
+                endArrow="block" if e.arrow and not e.reverse else "none",
+                startFill=1,
+                exitPerimeter=0,
+                entryPerimeter=0,
                 endFill=1,
                 exitX=SITES[a][0],
                 exitY=SITES[a][1],
@@ -198,7 +215,18 @@ def render(scene, path, folder):
                 target=e.target,
                 style=st,
             )
-            ET.SubElement(edge, "mxGeometry", relative="1", **{"as": "geometry"})
+            geo = ET.SubElement(edge, "mxGeometry", relative="1", **{"as": "geometry"})
+            if e.via or e.turn:
+                s, t = nodes[e.source], nodes[e.target]
+                sy = s.y + s.h * SITES[a][1]
+                tx = t.x + t.w * SITES[b][0]
+                waypoints = [(e.via[0], sy), e.via, (tx, e.via[1])] if e.via else [(tx, sy)]
+                points = ET.SubElement(geo, "Array", **{"as": "points"})
+                for x, y in waypoints:
+                    ET.SubElement(points, "mxPoint", x=px(x), y=px(y))
+            if e.under:
+                root.remove(edge)
+                root.insert(list(root).index(layers[e.under]), edge)
     ET.ElementTree(doc).write(path, encoding="utf-8", xml_declaration=True)
 
 
@@ -292,7 +320,8 @@ def modify(source, output, edits):
             raise ValueError(f"Missing or ambiguous object: {e.id}")
         c, owner = matches[0]
         st = c.get("style", "")
-        if c.get("vertex") != "1" or st.startswith("group;") or "image=" in st:
+        move_group = st.startswith("group;") and all(v is None for v in (e.text, e.color, e.fill))
+        if c.get("vertex") != "1" or (st.startswith("group;") and not move_group) or "image=" in st:
             raise ValueError("Choose a text or shape cell")
         changes = {}
         if e.x is not None or e.y is not None:

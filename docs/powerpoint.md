@@ -32,6 +32,12 @@ figferry office inspect
 
 在有多份文稿时，用 `--session` 指定 status 返回的会话。看到 `officejs-context-sync` 以及目标文稿、页号和对象后再写入。仅有服务在运行时，panes 仍可能为空。暂停接收或关闭窗格都可以停止接收新指令。关窗后旧会话最多保留约 16 秒。
 
+## 升级和重新连接
+
+升级 Python 包并重启本机服务。用现有的证书和密钥路径，把安装命令中的 `--install` 改成 `--upgrade`，只更新相同加载项 ID、相同配对信息的清单。不要上传清单或服务密钥。若 Mac 拒绝访问容器，在终端中复核两份清单的发布者和加载项 ID，手动替换已配对的同名文件。
+
+若打开文稿时显示「新的 Office 相关加载项」或清单不可用，先关闭出错的窗格，再从「开始 → 加载项 → 开发人员加载项」重新选择绘舟，核对当前页后保存。这一步也能重新载入已更新的界面。新版窗格右上角可切换中文和 English，安全信息列出作者及访问范围。Office 自己的窗口标题和警告随宿主语言设置。
+
 ## 用客户端控制当前页
 
 ```sh
@@ -45,10 +51,13 @@ figferry bundle clients-live --workspace output --powerpoint
 | `powerpoint_status` | 查看活动窗格、文稿名称、页号和版本能力 |
 | `powerpoint_inspect` | 指定 session，读回当前页和 revision。按需分页读取顶层对象 |
 | `powerpoint_edit` | 使用同一 session、revision、shape_id 和 text，改写单行标签，读回内容与微软雅黑字体 |
+| `powerpoint_move` | 提供 session、revision、shape_id 和以点为单位的 x、y，移动顶层对象并读回位置 |
+| `powerpoint_receive` | 注册当前智能体，等待 0 到 40 秒，领取一条来自窗格的指令。等待期间不占写权限 |
+| `powerpoint_reply` | 用 request_id、text 回复本会话已领取的指令 |
 | `powerpoint_insert` | 在选中页之后插入一张原生幻灯片，切到新页并核对顶层对象数 |
 | `powerpoint_snapshot` | 选择 preview 或 export，保存当前页 PNG 或独立单页 PPTX |
 
-先调用 `control` 获取写权限，结束时释放。多端共用同一用户状态目录。文稿、页序、当前页与顶层对象的几何和可见标签参与版本检查。组内细节与部分格式变动无法靠这个检查识别。切换、重连、写入或交接后请重新读取。写入超时时先检查当前页和总页数，避免重复插入。
+[窗格收发说明](../README.md#直接在-powerpoint-窗格发送修改要求)包括监听提示、收件状态和过期时间。修改前先调用 `control` 获取写权限，结束时释放。多端共用同一用户状态目录。文稿、页序、当前页与顶层对象的几何和可见标签参与版本检查。组内细节与部分格式变动无法靠这个检查识别。切换、重连、写入或交接后请重新读取。写入超时时先检查当前页和总页数，避免重复插入。
 
 实时插入和改字只修改打开的文稿。请在 PowerPoint 中保存。单页导出不会保存其余页。插入时 PowerPoint 按目的文稿尺寸缩放，需保持原始比例时可单独创建保留尺寸的工作副本。
 

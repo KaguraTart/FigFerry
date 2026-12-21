@@ -16,9 +16,10 @@ from pptx.util import Pt
 
 from . import FONT
 from .assets import raster
-from .model import SITES, ports
+from .model import SITES, endpoints, ports
 
 KINDS = {
+    "triangle": MSO_SHAPE.ISOSCELES_TRIANGLE,
     "rect": MSO_SHAPE.RECTANGLE,
     "path": MSO_SHAPE.RECTANGLE,
     "round": MSO_SHAPE.ROUNDED_RECTANGLE,
@@ -69,7 +70,7 @@ def label(frame, n, text, header=False):
         p.space_after = Pt(0)
         run = p.add_run()
         run.text = line
-        fontify(run.font, n.size, "#FFFFFF" if header else n.color, n.bold or header)
+        fontify(run.font, n.size, n.header_color if header else n.color, n.bold or header)
 
 
 def freeform(shape, node):
@@ -113,6 +114,17 @@ def draw_node(shapes, n, folder):
                 cell = shape.table.cell(r, c)
                 cell.margin_left = cell.margin_right = cell.margin_top = cell.margin_bottom = Pt(0)
                 paint(cell.fill, (n.stroke or "#11796D") if not r else (n.fill or "#E2F5EF"))
+                if n.grid_color:
+                    props = cell._tc.get_or_add_tcPr()
+                    for side in reversed("LRTB"):
+                        ln = OxmlElement("a:ln" + side)
+                        ln.set("w", str(Pt(n.line_width)))
+                        fill = OxmlElement("a:solidFill")
+                        clr = OxmlElement("a:srgbClr")
+                        clr.set("val", n.grid_color[1:])
+                        fill.append(clr)
+                        ln.append(fill)
+                        props.insert(0, ln)
                 label(cell.text_frame, n, text, r == 0)
     elif n.kind == "bar":
         data = CategoryChartData()
@@ -137,6 +149,10 @@ def draw_node(shapes, n, folder):
             shapes.add_textbox(*pos) if n.kind == "text" else shapes.add_shape(KINDS[n.kind], *pos)
         )
         paint(shape.fill, n.fill)
+        if n.fill and n.opacity < 1:
+            alpha = OxmlElement("a:alpha")
+            alpha.set("val", str(round(n.opacity * 100000)))
+            shape._element.spPr.find(qn("a:solidFill") + "/" + qn("a:srgbClr")).append(alpha)
         paint(shape.line.fill, n.stroke)
         if n.stroke:
             shape.line.width = Pt(n.line_width)
@@ -151,8 +167,26 @@ def draw_node(shapes, n, folder):
             shape._element.remove(style)
         if n.text:
             label(shape.text_frame, n, n.text)
+    if n.rotation:
+        shape.rotation = n.rotation
     shape.name = n.id
     return shape
+
+
+def group_anchor(group):
+    """PowerPoint tracks a member connection site when its group is dragged."""
+    anchor = group.shapes.add_shape(
+        MSO_SHAPE.RECTANGLE, group.left, group.top, group.width, group.height
+    )
+    anchor.name = "anchor:" + group.name
+    anchor.fill.background()
+    anchor.line.fill.background()
+    style = anchor._element.find(qn("p:style"))
+    if style is not None:
+        anchor._element.remove(style)
+    # Keep all user-facing labels and artwork in front.
+    group._element.insert(2, anchor._element)
+    return anchor
 
 
 def render(scene, path, folder):
@@ -166,7 +200,7 @@ def render(scene, path, folder):
         slide = prs.slides.add_slide(prs.slide_layouts[6])
         slide.name = page.id
         paint(slide.background.fill, scene.background)
-        nodes = {n.id: n for n in page.nodes}
+        nodes = endpoints(page)
         shapes = {}
         groups = {}
         for n in page.nodes:
@@ -175,14 +209,24 @@ def render(scene, path, folder):
                 groups[n.group].name = n.group
             tree = groups[n.group].shapes if n.group else slide.shapes
             shapes[n.id] = draw_node(tree, n, folder)
+        shapes.update(groups)
+        terminals = shapes.copy()
+        used = {key for edge in page.edges for key in (edge.source, edge.target)}
+        for key, group in groups.items():
+            if key in used:
+                terminals[key] = group_anchor(group)
         for e in page.edges:
             a, b = ports(nodes[e.source], nodes[e.target], e)
             line = slide.shapes.add_connector(
-                MSO_CONNECTOR.ELBOW if e.bend else MSO_CONNECTOR.STRAIGHT, 0, 0, 0, 0
+                MSO_CONNECTOR.ELBOW if e.bend or e.turn or e.via else MSO_CONNECTOR.STRAIGHT,
+                0,
+                0,
+                0,
+                0,
             )
             line.name = e.id
-            line.begin_connect(shapes[e.source], list(SITES).index(a))
-            line.end_connect(shapes[e.target], list(SITES).index(b))
+            line.begin_connect(terminals[e.source], list(SITES).index(a))
+            line.end_connect(terminals[e.target], list(SITES).index(b))
             # Ellipses have intermediate diagonal connection sites as well.
             for key, port, tag in ((e.source, a, "a:stCxn"), (e.target, b, "a:endCxn")):
                 if nodes[key].kind == "ellipse":
@@ -194,8 +238,29 @@ def render(scene, path, folder):
             line.line.color.rgb = rgb(e.color)
             if e.dashed:
                 line.line.dash_style = MSO_LINE_DASH_STYLE.DASH
+            if e.under:
+                shapes[e.under]._element.addprevious(line._element)
+            if e.turn or e.via:
+                geom = line._element.spPr.find(qn("a:prstGeom"))
+                geom.set("prst", "bentConnector4" if e.via else "bentConnector2")
+                if e.via:
+                    guides = geom.find(qn("a:avLst"))
+                    guides.clear()
+                    for axis, coord in zip("xy", e.via):
+                        start = getattr(line, "begin_" + axis)
+                        span = getattr(line, "end_" + axis) - start
+                        if not span:
+                            raise ValueError(
+                                "Four-segment routes require distinct x and y coordinates"
+                            )
+                        guide = OxmlElement("a:gd")
+                        guide.set("name", "adj1" if axis == "x" else "adj2")
+                        guide.set("fmla", f"val {round((Pt(coord) - start) * 100000 / span)}")
+                        guides.append(guide)
             if e.arrow:
-                end = OxmlElement("a:tailEnd")
+                end = OxmlElement("a:headEnd" if e.reverse else "a:tailEnd")
+                for k in ("w", "len"):
+                    end.set(k, e.head_size)
                 end.set("type", "triangle")
                 line._element.spPr.get_or_add_ln().append(end)
     from .typography import normalized
@@ -234,6 +299,11 @@ def inspect(path):
     for slide in prs.slides:
         shapes = list(walk(slide.shapes))
         ids = {str(s.shape_id): s.name for s in shapes}
+        for group in slide.shapes:
+            if group.shape_type == MSO_SHAPE_TYPE.GROUP:
+                for member in group.shapes:
+                    if member.name == "anchor:" + group.name:
+                        ids[str(member.shape_id)] = group.name
         cells = []
         for s in shapes:
             kind = "node"
@@ -289,12 +359,15 @@ def move(slide, shape, edit):
     if edit.y is not None:
         shape.top = Pt(edit.y)
     dx, dy = shape.left - old_x, shape.top - old_y
+    attached = {str(shape.shape_id)}
+    if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+        attached.update(str(child.shape_id) for child in walk(shape.shapes))
     for line in slide.shapes:
         if line._element.tag != qn("p:cxnSp"):
             continue
         for side, tag in (("begin", "a:stCxn"), ("end", "a:endCxn")):
             connection = line._element.find(".//" + qn(tag))
-            if connection is None or connection.get("id") != str(shape.shape_id):
+            if connection is None or connection.get("id") not in attached:
                 continue
             if line.rotation:
                 raise ValueError("Cannot move a rotated connector safely")
@@ -313,6 +386,11 @@ def modify(source, output, edits):
         if len(matches) != 1:
             raise ValueError(f"Missing or ambiguous object: {edit.id}")
         shape = matches[0]
+        if (
+            shape.shape_type in (MSO_SHAPE_TYPE.GROUP, MSO_SHAPE_TYPE.PICTURE) or shape.has_table
+        ) and all(v is None for v in (edit.text, edit.color, edit.fill)):
+            move(pages[0], shape, edit)
+            continue
         if not shape.has_text_frame:
             raise ValueError("Choose a text shape")
         if edit.x is not None or edit.y is not None:

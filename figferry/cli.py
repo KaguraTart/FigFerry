@@ -32,15 +32,21 @@ def main():
             "inspect",
             "insert",
             "edit",
+            "move",
             "preview",
             "export",
         ],
     )
     for field in ("session", "revision", "text", "id"):
         p.add_argument("--" + field)
+    p.add_argument("--x", type=float)
+    p.add_argument("--y", type=float)
     for field in ("cert", "key", "source"):
         p.add_argument("--" + field, type=Path)
     p.add_argument("--install", action="store_true")
+    p.add_argument(
+        "--upgrade", action="store_true", help="Update a matching paired FigFerry manifest"
+    )
     p.add_argument("-o", "--output", type=Path)
     p.add_argument("--width", type=int, default=1920)
     p = sub.add_parser("impress", help="Inspect an explicitly selected, visible Impress window")
@@ -54,6 +60,7 @@ def main():
         p.add_argument("--powerpoint", action="store_true")
         if action == "serve":
             p.add_argument("--client")
+            p.add_argument("--transport", choices=("stdio", "streamable-http"), default="stdio")
             p.add_argument("--impress-pipe")
             p.add_argument("--impress-document")
         if action == "config":
@@ -87,6 +94,16 @@ def main():
             p.add_argument("--y", type=float)
     args = parser.parse_args()
     if args.action == "serve":
+        if args.transport == "streamable-http":
+            from .local_http import serve_http
+
+            return serve_http(
+                args.workspace,
+                args.client,
+                args.impress_pipe,
+                args.impress_document,
+                args.powerpoint,
+            )
         from .server import serve
 
         return serve(
@@ -116,7 +133,7 @@ def execute(args):
         if op == "setup":
             if not args.cert or not args.key:
                 raise ValueError("Specify --cert and --key for trusted localhost TLS")
-            return bridge.configure(args.cert, args.key, args.install)
+            return bridge.configure(args.cert, args.key, args.install or args.upgrade, args.upgrade)
         if op == "host":
             return bridge.serve()
         if op == "status":
@@ -136,6 +153,8 @@ def execute(args):
                     shape_id=args.id,
                     text=args.text,
                     width=args.width,
+                    x=args.x,
+                    y=args.y,
                 )
         finally:
             ctrl.close()
