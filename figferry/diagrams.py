@@ -9,6 +9,7 @@ from defusedxml.ElementTree import fromstring
 
 from . import FONT
 from .assets import raster
+from .file_audit import arrow_info, elbow
 from .model import SITES, endpoints, ports
 
 SCALE = 4 / 3
@@ -265,18 +266,73 @@ def children(page):
         yield wrapper.get("id") or cell.get("id"), cell, wrapper
 
 
+def _terminal(cell, opts, items, ref, side):
+    endpoint = items.get(cell.get(ref))
+    if endpoint is None:
+        point = cell.find(f"mxGeometry/mxPoint[@as='{ref}Point']")
+        if point is None:
+            return None, False
+        return [float(point.get(axis, "0")) / SCALE for axis in "xy"], False
+    if endpoint.get("nested") or endpoint.get("rotation"):
+        return None, False
+    x, y, w, h = endpoint["bounds"]
+    # A free perimeter attachment defaults to a ray from the terminal center.
+    # Its exact clipping against the terminal depends on the host shape.
+    inferred = opts.get(side + "Perimeter") != "0" or not all(side + axis in opts for axis in "XY")
+    return [
+        x + w * float(opts.get(side + "X", "0.5")),
+        y + h * float(opts.get(side + "Y", "0.5")),
+    ], inferred
+
+
+def _connector_path(cell, opts, items):
+    """Use explicit points and port constraints, never the bounding-box diagonal."""
+    style = opts.get("edgeStyle", "none")
+    if style not in ("none", "orthogonalEdgeStyle") or opts.get("curved") == "1":
+        return [], False
+    start, infer_start = _terminal(cell, opts, items, "source", "exit")
+    end, infer_end = _terminal(cell, opts, items, "target", "entry")
+    if not start or not end:
+        return [], False
+    points = [
+        [float(p.get(axis, "0")) / SCALE for axis in "xy"]
+        for p in cell.findall("mxGeometry/Array[@as='points']/mxPoint")
+    ]
+    automatic = style == "orthogonalEdgeStyle"
+    if automatic:
+        if points:
+            return [], False
+        # mxGraph may recompute these elbows on opening the document.
+        vertical = (
+            float(opts["exitY"]) in (0, 1)
+            if "exitY" in opts
+            else abs(end[1] - start[1]) > abs(end[0] - start[0])
+        )
+        points = elbow(start, end, vertical)
+    path = [start, *points, end]
+    return [[round(x, 3), round(y, 3)] for x, y in path], automatic or infer_start or infer_end
+
+
 def inspect(path):
     doc = load(path)
     pages = []
     for p in doc.findall("diagram"):
         items = []
+        edges = []
         model = p.find("mxGraphModel")
         for uid, c, owner in children(p):
             st = c.get("style", "")
+            opts = dict(s.split("=", 1) for s in st.split(";") if "=" in s)
             if c.get("edge") == "1":
                 item = {"kind": "edge", "source": c.get("source"), "target": c.get("target")}
+                item.update(
+                    arrow_info(
+                        opts.get("startArrow", "none") != "none",
+                        opts.get("endArrow", "classic") != "none",
+                    )
+                )
+                edges.append((item, c, opts))
             elif c.get("vertex") == "1":
-                opts = dict(s.split("=", 1) for s in st.split(";") if "=" in s)
                 kind = (
                     "group" if st.startswith("group;") else ("image" if "image" in opts else "node")
                 )
@@ -295,9 +351,32 @@ def inspect(path):
                         for k in ("x", "y", "width", "height")
                     ],
                 }
+                if item["nested"]:
+                    item["parent"] = c.get("parent")
+                if opts.get("rotation"):
+                    item["rotation"] = float(opts["rotation"])
+                if (
+                    item["text"]
+                    and opts.get("fontSize")
+                    and opts.get("verticalAlign") == "middle"
+                    and opts.get("align") in ("left", "center", "right")
+                    and opts.get("html") == "0"
+                ):
+                    item.update(
+                        font_size=float(opts["fontSize"]) / SCALE,
+                        align=opts["align"],
+                        bold=bool(int(opts.get("fontStyle", "0")) & 1),
+                    )
             else:
                 continue
-            items.append({"id": uid, **item})
+            item["id"] = uid
+            items.append(item)
+        # An edge behind another item can occur first in the XML.
+        nodes = {item["id"]: item for item in items if item["kind"] != "edge"}
+        for edge, cell, opts in edges:
+            edge["route"], inferred = _connector_path(cell, opts, nodes)
+            if inferred:
+                edge["inferred_route"] = True
         pages.append(
             {
                 "id": page_key(p),

@@ -11,7 +11,7 @@ from mcp.server.fastmcp import FastMCP, Image
 from mcp.types import CallToolResult, TextContent
 from pydantic import Field
 
-from . import __version__, core
+from . import __version__, comparison, core, pipeline, review
 from .lease import Control, home
 from .model import Edit, Scene, flow
 from .preview import find, font_status, preview
@@ -92,7 +92,11 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
             "Use PowerPoint PPTX unless configured or explicitly asked for draw.io or WPS (PPTX). "
             "Keep scenes, previews and working files out of the output folder. "
             "For live drawing send scene directly to powerpoint_insert and do not create a file. "
-            "Inspect first. Use native editable figures. Validate every region and compare previews. "
+            "For reconstruction, call design_figure, set scene.intent=recreate and transcribe "
+            "each page.review (reference, regions, texts, arrows, "
+            "bounds) from the original before drawing. Use audit_figure per region, correct_figure "
+            "on failure, then review the fresh preview and whole page. A structure-only check "
+            "does not establish fidelity. Never remove the plan to bypass a failed check. "
             "Only take over when explicitly requested. Release control at the end. "
             "File output does not control an open window."
         ),
@@ -140,6 +144,7 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
             "workspace": str(root),
             "default_format": default_format,
             "single_output": True,
+            "review": {"limits": review.LIMITS, "max_repairs": pipeline.MAX_REPAIRS},
             "file_formats": ["pptx", "drawio"],
             "impress_configured": bool(pipe),
             "powerpoint_enabled": powerpoint,
@@ -161,13 +166,37 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
         return Scene.model_json_schema()
 
     @mcp.tool()
+    def design_figure(
+        reference: str, regions: dict[str, list[float]] | None = None, width: float = 960
+    ) -> dict[str, Any]:
+        """Start replication. Supply a workspace PNG/JPEG and named [x,y,w,h] regions in source pixels. Returns canvas dimensions and a page.review template in points. Transcribe labels and arrow endpoints from the source before drawing."""
+        safe(reference)
+        return comparison.design(root, reference, regions, width)
+
+    @mcp.tool()
+    def audit_figure(
+        scene: dict[str, Any], region: str | None = None, format: core.Target | None = None
+    ) -> dict[str, Any]:
+        """Review native draft without delivery. Use page.review from the original. Check each region by ID, then omit region for all regions and the whole figure. Reports IDs, evidence, fixes and scores."""
+        return pipeline.check(
+            Scene.model_validate(scene), root, format or default_format, region=region
+        )
+
+    @mcp.tool()
+    def correct_figure(scene: dict[str, Any], format: core.Target | None = None) -> dict[str, Any]:
+        """Apply targeted fixes, rerender and reaudit. Returns the revised scene and any unresolved findings without saving a file. Keep the source plan intact."""
+        return pipeline.check(
+            Scene.model_validate(scene), root, format or default_format, repair=True
+        )
+
+    @mcp.tool()
     def create_figure(
         scene: dict[str, Any],
         output_stem: str,
         formats: Annotated[list[core.Target], Field(min_length=1, max_length=1)] | None = None,
         format: core.Target | None = None,
     ) -> dict[str, Any]:
-        """Create ONE editable file. Omit format for the configured default (normally PPTX). Use drawio or wps only on request. Legacy formats accepts one item. Images are workspace-relative."""
+        """Create one editable file after review. For replication include page.review with source image, regions, exact texts and arrow pairs. Failed review publishes nothing. Omit format for PowerPoint by default."""
         if formats is not None and format is not None:
             raise ValueError("Pass just one format")
         data = Scene.model_validate(scene)
@@ -224,21 +253,18 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
         if (path is None) == (scene is None) or (path is not None and format is not None):
             raise ValueError("Provide a path or a scene. Only a scene takes format.")
         with controller.writing(), tempfile.TemporaryDirectory() as tmp:
+            png = safe(output) if output is not None else Path(tmp) / "preview.png"
             if scene is not None:
-                draft = core.create(
-                    Scene.model_validate(scene),
-                    Path(tmp) / "draft",
-                    format,
-                    root,
-                    default=default_format,
-                )["outputs"][0]
-                src = Path(draft.pop("path"))
+                src = core.output_path(Path(tmp) / "draft", format, default=default_format)
+                _, data, report = pipeline.evaluate(
+                    Scene.model_validate(scene), src, root, capture=(page, png, preview)
+                )
+                meta = report["pages"][page - 1].pop("preview")
+                draft = {**core.summary(data), "review": report}
+                meta["draft"] = draft
             else:
                 src = safe(path)
-            png = safe(output) if output is not None else Path(tmp) / "preview.png"
-            meta = preview(src, png, page)
-            if scene is not None:
-                meta["draft"] = draft
+                meta = preview(src, png, page)
             return image_result(meta, png, include_image, output is not None)
 
     return mcp

@@ -130,10 +130,38 @@ def endpoints(page):
     return items
 
 
+Box = tuple[float, float, Length, Length]
+
+
+class Region(Spec):
+    id: Id
+    bounds: Box
+
+
+class Design(Spec):
+    """Independent inventory transcribed from the source before drawing."""
+
+    reference: str | None = Field(default=None, min_length=1)
+    regions: list[Region] = Field(min_length=1, max_length=100)
+    texts: dict[Id, str] = Field(default_factory=dict)
+    arrows: dict[Id, tuple[Id, Id]] = Field(default_factory=dict)
+    bounds: dict[Id, Box] = Field(default_factory=dict)
+    rasters: dict[Id, Annotated[str, Field(min_length=8)]] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def unique_regions(self):
+        if len({r.id for r in self.regions}) != len(self.regions):
+            raise ValueError("Use distinct region names")
+        if any(a == b for a, b in self.arrows.values()):
+            raise ValueError("Expected arrows require different endpoints")
+        return self
+
+
 class Page(Spec):
     id: Id
     nodes: list[Node] = Field(min_length=1, max_length=5000)
     edges: list[Edge] = Field(default_factory=list, max_length=10000)
+    review: Design | None = None
 
     @model_validator(mode="after")
     def valid(self):
@@ -158,6 +186,7 @@ class Page(Spec):
 
 
 class Scene(Spec):
+    intent: Literal["create", "recreate"] = "create"
     width: Length = 960
     height: Length = 540
     background: Color = "#FFFFFF"
@@ -168,6 +197,13 @@ class Scene(Spec):
         if len({p.id for p in self.pages}) != len(self.pages):
             raise ValueError("Duplicate page IDs")
         for page in self.pages:
+            if self.intent == "recreate" and not (page.review and page.review.reference):
+                raise ValueError(f"Recreation requires page.review.reference on {page.id}")
+            if page.review:
+                boxes = [r.bounds for r in page.review.regions] + list(page.review.bounds.values())
+                for x, y, w, h in boxes:
+                    if min(x, y) < 0 or x + w > self.width + 0.001 or y + h > self.height + 0.001:
+                        raise ValueError(f"Review bounds outside canvas on {page.id}")
             for e in page.edges:
                 if e.via and not (0 <= e.via[0] <= self.width and 0 <= e.via[1] <= self.height):
                     raise ValueError(f"Outside canvas: {page.id}/{e.id}")

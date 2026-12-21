@@ -30,13 +30,16 @@ Describe **what to draw, how to arrange it, what should stay editable and where 
 
 ```text
 Use FigFerry to recreate the attached image at its original aspect ratio.
-Identify the regions, labels, colors and arrow directions. Rebuild one region at a time.
-Compare each preview with the reference and correct overlaps or misalignment.
+Start with design_figure. Record each region's original labels, formulas and arrow directions.
+Use audit_figure and compare each preview to the source. Use correct_figure and recheck
+any region that fails. Once all regions pass, check the full page again.
 Use Microsoft YaHei for all text. Keep boxes, tables and connectors editable.
 Attach both ends of every connector to the corresponding shapes.
 Use small image crops only for photographs or complex textures.
 Deliver a single file named Reference.pptx.
 ```
+
+Incorrect text, reversed arrows and connectors running through labels block delivery. Each region and the whole figure must score at least 95% for geometry and connector clarity and 90% for visual correspondence. The [review guide](figferry/skills/figferry/references/review.md) includes the scoring rules and command examples.
 
 ### Design a research workflow from text
 
@@ -297,6 +300,6 @@ pbcopy < "$HOME/.figferry/http.authorization"
 
 ## 99 Credits and license
 
-Thank you to [icebird1998’s Scientific Illustrator](https://github.com/icebird1998/scientific-illustrator) for inspiring FigFerry’s approach to rebuilding scientific figures one region at a time.
+Thanks to [icebird1998’s Scientific Illustrator](https://github.com/icebird1998/scientific-illustrator). FigFerry ports selected geometry checks and adapts its regional reconstruction, review and correction workflow. See the [third-party notices](THIRD_PARTY.md).
 
 FigFerry is available under the [MIT License](LICENSE). [Open an issue](https://github.com/KaguraTart/FigFerry/issues) or [contribute](CONTRIBUTING.md).

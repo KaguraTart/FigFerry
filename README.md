@@ -35,11 +35,15 @@ figferry复刻这张图[嵌入图片]
 
 ```text
 请用绘舟复刻我上传的参考图，画布宽高比与原图一致。
-先识别各区的标题、文字、色块和箭头方向，再分区绘制，对照预览修正错位和遮挡。
+先用 design_figure 按原图记录每区的文字、公式和箭头方向，再逐区绘制。
+每区用 audit_figure 和预览对照原图，失败时用 correct_figure 修正并复审。
+所有区域通过后再核对全图。重点检查反向箭头、连线穿字、漏字和换行。
 文字全部使用微软雅黑，框、表格和连接线都能单独编辑。把连接线两端绑定到图形。
 只把照片或复杂纹理裁成小图，保留其余部分的可编辑性。
 最后只交付一份「参考图复刻.pptx」。
 ```
+
+复刻时，文字错误、箭头反向或连线穿字都会阻止交付。每个区域和全图的几何布局及连接线清晰度均须达到 95%，与原图的视觉对应度须达到 90%。[查看评分方法、绘图指令和命令行用法](figferry/skills/figferry/references/review.md)。
 
 ### 从文字创作一张技术路线图
 
@@ -290,6 +294,6 @@ pbcopy < "$HOME/.figferry/http.authorization"
 
 ## 99 致谢与开源
 
-感谢 [icebird1998 的 Scientific Illustrator](https://github.com/icebird1998/scientific-illustrator) 为绘舟的科研绘图与分区复刻流程提供灵感。
+感谢 [icebird1998 的 Scientific Illustrator](https://github.com/icebird1998/scientific-illustrator)。绘舟移植了其部分几何检测算法，并改编了分区复刻、审查与修正流程。[第三方许可](THIRD_PARTY.md)
 
 绘舟采用 [MIT 开源协议](LICENSE)。欢迎提交 [Issue](https://github.com/KaguraTart/FigFerry/issues) 或[参与贡献](CONTRIBUTING.md)。

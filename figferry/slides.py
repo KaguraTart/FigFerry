@@ -1,5 +1,6 @@
 """PowerPoint native object backend. All input coordinates are points."""
 
+import math
 from io import BytesIO
 from zipfile import ZipFile
 
@@ -16,6 +17,7 @@ from pptx.util import Pt
 
 from . import FONT
 from .assets import raster
+from .file_audit import arrow_info, elbow
 from .model import SITES, endpoints, ports
 
 KINDS = {
@@ -197,6 +199,8 @@ def serialize(scene, folder):
     prs = Presentation()
     prs.slide_width = Pt(scene.width)
     prs.slide_height = Pt(scene.height)
+    # The default template carries a 4:3 type even after changing the dimensions.
+    prs._element.sldSz.set("type", "custom")
     prs.core_properties.author = ""
     prs.core_properties.last_modified_by = ""
     prs.core_properties.comments = ""
@@ -297,12 +301,88 @@ def solid_color(elem):
     return "#" + color.get("val") if color is not None else None
 
 
+def _connector_path(shape):
+    """Decode the editable DrawingML path, including flips and elbow guides."""
+    geom = shape._element.spPr.find(qn("a:prstGeom"))
+    if geom is None:
+        return []
+    kind = geom.get("prst")
+    x, y = shape.begin_x.pt, shape.begin_y.pt
+    u, v = shape.end_x.pt, shape.end_y.pt
+    path = [(x, y)]
+    if kind in ("bentConnector2", "bentConnector3", "bentConnector4", "bentConnector5"):
+        guides = {}
+        for gd in geom.iter(qn("a:gd")):
+            key, _, value = gd.get("fmla", "").partition(" ")
+            if key != "val" or not value.lstrip("-").isdigit():
+                return []
+            guides[gd.get("name")] = int(value) / 100000
+        turns = int(kind[-1]) - 1
+        a = x + (u - x) * guides.get("adj1", 0.5) if turns >= 2 else u
+        b = y + (v - y) * guides.get("adj2", 0.5) if turns >= 3 else v
+        c = x + (u - x) * guides.get("adj3", 0.5) if turns >= 4 else u
+        path.extend([(a, y), (a, b), (c, b), (c, v)][:turns])
+    elif kind not in ("line", "straightConnector1"):
+        # Curves and arbitrary custom paths must not be audited as straight lines.
+        return []
+    path.append((u, v))
+    if shape.rotation:
+        angle = math.radians(shape.rotation)
+        cos, sin = math.cos(angle), math.sin(angle)
+        cx, cy = (x + u) / 2, (y + v) / 2
+        path = [
+            (cx + (i - cx) * cos - (j - cy) * sin, cy + (j - cy) * cos + (i - cx) * sin)
+            for i, j in path
+        ]
+    return [[round(i, 3), round(j, 3)] for i, j in path]
+
+
+def _group_space(group):
+    """PowerPoint keeps child coordinates in a separate space after a group move."""
+    transform = group._element.find(qn("p:grpSpPr") + "/" + qn("a:xfrm"))
+    if transform is None or group.rotation:
+        return None
+    if any(transform.get(key) in ("1", "true") for key in ("flipH", "flipV")):
+        return None
+    offset, extent = transform.find(qn("a:chOff")), transform.find(qn("a:chExt"))
+    if offset is None or extent is None:
+        return None
+    return [
+        round(int(elem.get(key, "0")) / Pt(1), 3)
+        for elem, key in ((offset, "x"), (offset, "y"), (extent, "cx"), (extent, "cy"))
+    ]
+
+
+def _text_style(shape):
+    """Measure only unambiguous fixed-size, vertically centered text frames."""
+    body = shape._element.find(qn("p:txBody") + "/" + qn("a:bodyPr"))
+    if body is None or body.get("anchor") != "ctr":
+        return {}
+    styles = {(p.get("sz"), p.get("b")) for p in shape._element.iter(qn("a:rPr"))}
+    alignments = {p.get("algn") for p in shape._element.iter(qn("a:pPr"))}
+    if len(styles) != 1 or len(alignments) != 1:
+        return {}
+    size, bold = styles.pop()
+    align = {"l": "left", "ctr": "center", "r": "right"}.get(alignments.pop())
+    if not align or not size:
+        return {}
+    return {"font_size": int(size) / 100, "bold": bold in ("1", "true"), "align": align}
+
+
 def inspect(path):
     prs = load(path)
     pages = []
     for slide in prs.slides:
         shapes = list(walk(slide.shapes))
         ids = {str(s.shape_id): s.name for s in shapes}
+        vertical_sites = {}
+        for shape in shapes:
+            geom = shape._element.find(qn("p:spPr") + "/" + qn("a:prstGeom"))
+            if geom is not None:
+                vertical_sites[str(shape.shape_id)] = (
+                    "0",
+                    "4" if geom.get("prst") == "ellipse" else "2",
+                )
         for group in slide.shapes:
             if group.shape_type == MSO_SHAPE_TYPE.GROUP:
                 for member in group.shapes:
@@ -317,11 +397,37 @@ def inspect(path):
                 "nested": s._element.getparent().tag == qn("p:grpSp"),
                 "bounds": [round(v.pt, 3) for v in (s.left, s.top, s.width, s.height)],
             }
+            if obj["nested"]:
+                group = s._element.getparent()
+                parent = group.find(qn("p:nvGrpSpPr") + "/" + qn("p:cNvPr"))
+                obj["parent"] = parent.get("name") if parent is not None else None
             if s._element.tag == qn("p:cxnSp"):
                 kind = "edge"
                 for key, tag in [("source", "a:stCxn"), ("target", "a:endCxn")]:
                     link = s._element.find(".//" + qn(tag))
                     obj[key] = ids.get(link.get("id")) if link is not None else None
+                ends = [
+                    s._element.spPr.find(qn("a:ln") + "/" + qn(t))
+                    for t in ("a:headEnd", "a:tailEnd")
+                ]
+                obj.update(
+                    arrow_info(*(e is not None and e.get("type", "none") != "none" for e in ends))
+                )
+                obj["route"] = _connector_path(s)
+                # Automatic elbows are routed by the host from the bound sites.
+                # Never use a diagonal approximation for their visible path.
+                geom = s._element.spPr.find(qn("a:prstGeom"))
+                start = s._element.find(".//" + qn("a:stCxn"))
+                if (
+                    len(obj["route"]) == 4
+                    and start is not None
+                    and not s.rotation
+                    and geom.find(".//" + qn("a:gd")) is None
+                ):
+                    if start.get("idx") in vertical_sites.get(start.get("id"), ()):
+                        first, last = obj["route"][0], obj["route"][-1]
+                        obj["route"] = [first, *elbow(first, last, True), last]
+                    obj["inferred_route"] = True
             elif s.has_table:
                 kind = "table"
                 obj["cells"] = [[c.text for c in row.cells] for row in s.table.rows]
@@ -329,10 +435,15 @@ def inspect(path):
                 kind = "chart"
             elif s.shape_type == MSO_SHAPE_TYPE.GROUP:
                 kind = "group"
+                obj["child_space"] = _group_space(s)
             elif s.shape_type == MSO_SHAPE_TYPE.PICTURE:
                 kind = "image"
             elif s.has_text_frame:
                 obj["text"] = s.text
+                if s.text:
+                    obj.update(_text_style(s))
+                if s.text and s.rotation:
+                    obj["rotation"] = s.rotation
                 obj["fill"] = solid_color(s._element.spPr)
                 colors = {solid_color(r) for r in s._element.iter(qn("a:rPr"))}
                 obj["color"] = next(iter(colors)) if len(colors) == 1 else None

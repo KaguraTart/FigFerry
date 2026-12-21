@@ -16,7 +16,19 @@ def test_opt_in(tmp_path, monkeypatch):
     try:
         basic = build(tmp_path, ctrl)
         live = build(tmp_path, ctrl, "example", "demo.pptx")
-        assert len(asyncio.run(basic.list_tools())) == 8
+        assert {t.name for t in asyncio.run(basic.list_tools())} == {
+            "status",
+            "control",
+            "diagram_schema",
+            "design_figure",
+            "audit_figure",
+            "correct_figure",
+            "create_figure",
+            "create_flow",
+            "inspect_figure",
+            "edit_figure",
+            "render_preview",
+        }
         assert {t.name for t in asyncio.run(live.list_tools())} - {
             t.name for t in asyncio.run(basic.list_tools())
         } == {"inspect_impress", "edit_impress"}

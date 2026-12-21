@@ -13,7 +13,7 @@ from zipfile import ZipFile
 from PIL import Image
 from pptx import Presentation
 
-from .. import core, slides
+from .. import comparison, core, review, slides
 from ..model import Scene
 from ..typography import normalized
 from .bridge import LIMIT, PORT, directory
@@ -68,6 +68,7 @@ def payload(
     y=None,
     scene=None,
     folder=None,
+    review_result=None,
 ):
     if action not in ("inspect", "edit", "insert", "preview", "export", "move"):
         raise ValueError("Unknown PowerPoint action")
@@ -85,9 +86,14 @@ def payload(
         if scene is not None:
             if len(scene.pages) != 1:
                 raise ValueError("Insert one slide at a time")
-            data = slides.serialize(scene, folder)
-            report = slides.inspect(BytesIO(data))
-            core.verify(scene, {**report, "issues": core.audit(report)})
+            from ..pipeline import approved
+
+            with tempfile.TemporaryDirectory() as temp:
+                draft = Path(temp) / "review.pptx"
+                proof = approved(scene, draft, folder or ".")
+                if review_result is not None:
+                    review_result.update(proof["review"])
+                data = draft.read_bytes()
         else:
             src = Path(source)
             if src.suffix.lower() != ".pptx" or src.stat().st_size > 20_000_000:
@@ -101,6 +107,14 @@ def payload(
         deck = Presentation(BytesIO(data))
         if len(deck.slides) != 1:
             raise ValueError("Insert one slide at a time")
+        if source is not None:
+            issues = core.audit(slides.inspect(BytesIO(data)))
+            if any(i["severity"] == "error" for i in issues):
+                raise ValueError(f"Slide failed structural review: {issues[:5]}")
+            if review_result is not None:
+                review_result.update(
+                    status="structure_only", passed=True, source_pages=[], findings=issues
+                )
         body.update(data=base64.b64encode(data).decode(), count=len(deck.slides[0].shapes))
     if action == "move":
         if not shape_id or not all(isinstance(v, (float, int)) and 0 <= v <= 4032 for v in (x, y)):
@@ -117,14 +131,70 @@ def payload(
     return body
 
 
+def _check_inserted(body, result, scene, folder):
+    """Do not repeat a successful insertion if the subsequent preview is unavailable."""
+    plan = scene.pages[0].review
+    try:
+        snapshot = send(
+            {
+                "action": "preview",
+                "client": body["client"],
+                "session": body["session"],
+                "revision": result["revision"],
+                "width": 1920,
+            }
+        )
+        if snapshot["revision"] != result["revision"] or snapshot["page"] != result["inserted"]:
+            raise ValueError("Changed PowerPoint page. Reinspect the newly inserted slide.")
+        png = BytesIO(base64.b64decode(snapshot["data"], validate=True))
+        image = comparison.read_image(png)
+        src = comparison.reference(folder, plan.reference)
+        size = scene.width, scene.height
+        local = {r.id: comparison.similarity(src, image, r.bounds, size) for r in plan.regions}
+        minimum = review.LIMITS["reference"]
+        whole = None
+        if min(local.values()) >= minimum:
+            whole = comparison.similarity(src, image, (0, 0, *size), size)
+        ok = whole is not None and whole >= minimum
+        return {
+            "status": "passed" if ok else "blocked",
+            "passed": ok,
+            "renderer": "officejs-context-sync",
+            "regions": local,
+            "whole": whole,
+        }
+    except (KeyError, OSError, RuntimeError, ValueError, http.client.HTTPException) as exc:
+        return {
+            "status": "unverified",
+            "passed": False,
+            "reason": str(exc),
+            "next": "The slide was already inserted. Reinspect it before taking any action.",
+        }
+
+
 def execute(action, controller, output=None, **params):
-    body = payload(action, **params)
+    draft = {}
+    body = payload(action, review_result=draft, **params)
     if action in ("preview", "export"):
         target = Path(output)
         if target.suffix.lower() != (".png" if action == "preview" else ".pptx") or target.exists():
             raise ValueError("Choose a new PNG preview or PPTX export path")
     body["client"] = controller.label
     result = send(body)
+    if draft:
+        result["draft_review"] = draft
+        result["already_inserted"] = True
+        result["review_status"] = draft["status"]
+        if draft["source_pages"]:
+            result["live_review"] = _check_inserted(
+                body, result, params["scene"], params.get("folder") or "."
+            )
+            result["review_status"] = result["live_review"]["status"]
+            if not result["live_review"]["passed"]:
+                result["ok"] = False
+                result["next"] = (
+                    "Slide already inserted. Inspect it and do not repeat the insertion."
+                )
     if "objects" in result:
         result["object_count"] = len(result["objects"])
         if action == "insert" and result["object_count"] != body["count"]:

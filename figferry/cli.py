@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, core
+from . import __version__, comparison, core, pipeline
 from .hosts import HOSTS, bundle, config
 from .lease import Control
 from .model import Edit, Scene, flow
@@ -18,6 +18,22 @@ def main():
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("doctor")
     sub.add_parser("schema")
+    p = sub.add_parser(
+        "design", help="Measure the source image and convert named pixel regions to points"
+    )
+    p.add_argument("reference", type=Path)
+    p.add_argument("--regions", type=json.loads, help="JSON map of names to [x,y,w,h] pixels")
+    p.add_argument("--width", type=float, default=960)
+    for action in ("audit", "correct"):
+        p = sub.add_parser(action, help="Inspect a draft or return a corrected scene on stdout")
+        p.add_argument("scene", type=Path)
+        p.add_argument("--format", choices=core.TARGETS, default="pptx")
+        if action == "audit":
+            p.add_argument("--region", help="Review one named region on a single page")
+            p.add_argument(
+                "--preview", type=Path, help="Explicitly save this audit's PNG in scratch space"
+            )
+            p.add_argument("--page", type=int, default=1, help="Page for --preview")
     p = sub.add_parser("font", help="Save a separate PPTX copy using Microsoft YaHei throughout")
     p.add_argument("source", type=Path)
     p.add_argument("-o", "--output", type=Path, required=True)
@@ -120,6 +136,11 @@ def main():
     try:
         result = execute(args)
         print(json.dumps(result, ensure_ascii=False, indent=2))
+        if args.action in ("audit", "correct") and not result["passed"]:
+            return 2
+    except pipeline.ReviewBlocked as exc:
+        print(json.dumps(exc.report, ensure_ascii=False), file=sys.stderr)
+        return 2
     except Exception as exc:
         print(f"FigFerry: {exc}", file=sys.stderr)
         return 1
@@ -128,6 +149,19 @@ def main():
 
 def execute(args):
     task = args.action
+    if task == "design":
+        return comparison.design(
+            args.reference.parent, args.reference.name, args.regions, args.width
+        )
+    if task in ("audit", "correct"):
+        return pipeline.check(
+            Scene.model_validate_json(args.scene.read_bytes()),
+            args.scene.parent,
+            args.format,
+            repair=task == "correct",
+            region=getattr(args, "region", None),
+            capture=(args.page, args.preview, preview) if getattr(args, "preview", None) else None,
+        )
     if task == "office":
         from .office import bridge, client
 

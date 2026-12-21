@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Literal, get_args
 
-from . import FONT, diagrams, slides
+from . import FONT, diagrams, file_audit, slides
 from .model import Edit, Scene
 
 
@@ -70,7 +70,7 @@ def audit(data):
                     issue("warning", "label_boxes_intersect", f"{other}, {key}")
                     break
             active.append((key, x + w, y, y + h))
-    return issues
+    return issues + file_audit.findings(data)
 
 
 def inspect(path):
@@ -107,7 +107,10 @@ def summary(report):
 def verify(scene, data):
     if len(scene.pages) != len(data["pages"]):
         raise ValueError("Page count changed")
-    if any(i["severity"] == "error" for i in data["issues"]):
+    # A route collision is repairable after successful native readback.
+    if any(
+        i["severity"] == "error" and i["code"] != "connector_through_text" for i in data["issues"]
+    ):
         raise ValueError(str(data["issues"][:5]))
     for p, actual in zip(scene.pages, data["pages"]):
         if p.id != actual["id"]:
@@ -119,6 +122,9 @@ def verify(scene, data):
         for e in p.edges:
             if any(items[e.id].get(k) != getattr(e, k) for k in ("source", "target")):
                 raise ValueError(f"Invalid connection: {e.id}")
+            direction = "none" if not e.arrow else ("reverse" if e.reverse else "forward")
+            if items[e.id].get("direction") != direction:
+                raise ValueError(f"Arrow direction changed on readback: {e.id}")
 
 
 Target = Literal["pptx", "drawio", "wps"]
@@ -149,17 +155,17 @@ def output_path(base, formats=None, *, default="pptx"):
 
 
 def create(scene: Scene, base, formats=None, folder=".", *, default="pptx"):
+    from .pipeline import approved
+
     path = output_path(base, formats, default=default)
     if path.exists():
         raise FileExistsError("Choose a new output file")
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
         file = Path(tmp) / path.name
-        backend(path).render(scene, file, folder)
-        report = inspect(file)
-        verify(scene, report)
+        report = approved(scene, file, folder)
         publish(file, path)
-    return {"mode": "file", "outputs": [{"path": str(path.resolve()), **summary(report)}]}
+    return {"mode": "file", "outputs": [{"path": str(path.resolve()), **report}]}
 
 
 def modify(source, output, edits: list[Edit], expected: str):
@@ -199,7 +205,7 @@ def modify(source, output, edits: list[Edit], expected: str):
                 if old["kind"] == "edge" and any(
                     (key[0], old[k]) in moved for k in ("source", "target")
                 ):
-                    old = {**old, "bounds": new.get("bounds")} if "bounds" in new else old
+                    old = {**old, **{k: new[k] for k in ("route", "bounds") if k in new}}
                 if old != new:
                     raise ValueError(f"Unrelated change: {key}")
                 continue
@@ -218,5 +224,15 @@ def modify(source, output, edits: list[Edit], expected: str):
                 for i in after["issues"]
             ):
                 raise ValueError("Outside page")
+
+        def crossings(report):
+            return {
+                (i["object"], tuple(i["objects"]))
+                for i in report["issues"]
+                if i["code"] == "connector_through_text"
+            }
+
+        if crossings(after) - crossings(before):
+            raise ValueError("Edit would route a connector through text. Revise the layout.")
         publish(file, output)
     return {"mode": "file", "path": str(output.resolve()), "edited": len(edits), **summary(after)}
