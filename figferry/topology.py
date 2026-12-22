@@ -272,17 +272,43 @@ def network(runs, mask, unit, transform):
     }
 
 
+def _envelope(item):
+    x, y, w, h = item["front"]
+    dx, dy = (d * (item.get("layers", 2) - 1) for d in item["offset"])
+    return x + min(dx, 0), y + min(dy, 0), w + abs(dx), h + abs(dy)
+
+
+def _between_solids(frame, envelopes, tolerance):
+    """Two parallel links can close a contour with the sides of two other objects."""
+    if len(envelopes) < 2 or frame.get("kind") == "ellipse":
+        return False
+    box = frame["box"]
+    for axis in (0, 1):
+        cross = 1 - axis
+        near, far = box[axis], box[axis] + box[axis + 2]
+        begin, end = box[cross], box[cross] + box[cross + 2]
+        before = after = False
+        for solid in envelopes:
+            # Both links terminate strictly within the face. Preserve external
+            # borders that surround the solids or align with their corners.
+            if (
+                begin <= solid[cross] + tolerance
+                or end >= solid[cross] + solid[cross + 2] - tolerance
+            ):
+                continue
+            before |= abs(solid[axis] + solid[axis + 2] - near) <= tolerance
+            after |= abs(solid[axis] - far) <= tolerance
+            if before and after:
+                return True
+    return False
+
+
 def _bindings(graph, frames, solids, scale, step, unit, outline_mask):
     """Suggest a native edge only for two unambiguous, spatially supported sites."""
     from .geometry import outline
     from .model import SITES
 
-    boxes = {}
-    for item in solids:
-        solid = item["solid"]
-        x, y, w, h = solid["front"]
-        dx, dy = (d * (solid.get("layers", 2) - 1) for d in solid["offset"])
-        boxes[solid["id"]] = (x + min(dx, 0), y + min(dy, 0), w + abs(dx), h + abs(dy))
+    boxes = {item["solid"]["id"]: _envelope(item["solid"]) for item in solids}
     groups = list(boxes.values())
     nodes = {}
     outlines = set()
@@ -386,6 +412,10 @@ def trace(rgb, mask, frames, unit, scale, factor):
     solids = list(projected(rgb, mask, unit))
     outline_mask = mask
     panels = list(_panels(list(_segments(mask, rgb, unit)), unit))[:160]
+    envelopes = [_envelope(solid) for solid, _ in solids]
+    margin = max(2, min(6, unit * 0.25))
+    frames = [f for f in frames if not _between_solids(f, envelopes, margin)]
+    panels = [f for f in panels if not _between_solids(f, envelopes, margin)]
     boundaries = {False: [], True: []}
     # Use a larger neighbourhood for solid dots and filled arrowheads.
     gray = cv.cvtColor(rgb, cv.COLOR_RGB2GRAY)
@@ -410,13 +440,11 @@ def trace(rgb, mask, frames, unit, scale, factor):
         boundaries[False].extend([(y, x, x + w), (y + h, x, x + w)])
         boundaries[True].extend([(x, y, y + h), (x + w, y, y + h)])
     # A stack has many apparent Ts on its outlines. They are not connector branches.
-    for item, _ in solids:
-        x, y, w, h = item["front"]
-        dx, dy = (v * (item.get("layers", 2) - 1) for v in item["offset"])
+    for x, y, w, h in envelopes:
         cv.rectangle(
             mask,
-            (x + min(0, dx) - 1, y + min(0, dy) - 1),
-            (x + w + max(0, dx) + 1, y + h + max(0, dy) + 1),
+            (x - 1, y - 1),
+            (x + w + 1, y + h + 1),
             0,
             -1,
         )

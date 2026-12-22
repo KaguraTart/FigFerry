@@ -1,9 +1,10 @@
 """Independent side attachments on editable groups."""
 
 import pytest
+from PIL import Image, ImageDraw
 from pydantic import ValidationError
 
-from figferry import core, routing, topology
+from figferry import core, measure, routing, topology
 from figferry.model import Edit, Scene
 
 
@@ -120,3 +121,60 @@ def test_bind_off_centre_arrows_to_distinct_sites():
         edge = path["edge"]
         assert (edge["source"], edge["target"]) == ("inlet", "outlet")
         assert edge["start_at"] == edge["end_at"] == at
+
+
+@pytest.mark.parametrize("scale", [1, 2])
+@pytest.mark.parametrize("vertical", [False, True])
+def test_trace_parallel_arrows_between_solids(tmp_path, scale, vertical):
+    im = Image.new("RGB", (600 * scale, 320 * scale), "white")
+    draw = ImageDraw.Draw(im)
+
+    def pts(*pairs):
+        return [(x * scale, y * scale) for x, y in pairs]
+
+    for x in (40, 410):
+        draw.polygon(
+            pts((x, 90), (x + 20, 70), (x + 120, 70), (x + 100, 90)),
+            fill="#CDEADD",
+            outline="black",
+            width=scale,
+        )
+        draw.polygon(
+            pts((x + 100, 90), (x + 120, 70), (x + 120, 230), (x + 100, 250)),
+            fill="#81928D",
+            outline="black",
+            width=scale,
+        )
+        draw.rectangle(pts((x, 90), (x + 100, 250)), fill="#ACE0C9", outline="black", width=scale)
+    for y in (115, 205):
+        draw.line(pts((160, y), (410, y)), fill="#124583", width=2 * scale)
+        draw.polygon(pts((410, y), (401, y + 5), (401, y - 5)), fill="#124583")
+    if vertical:
+        im = im.transpose(Image.Transpose.TRANSPOSE)
+    im.save(tmp_path / "input.png")
+    data = measure.measure(tmp_path, "input.png", width=im.width / scale, trace=True, ocr="none")
+    solids = [s["solid"] for s in data["solids"]]
+    edges = [p["edge"] for p in data["topology"]["paths"]]
+    assert len(solids) == len(edges) == 2
+    for edge, at in zip(sorted(edges, key=lambda e: e["start_at"]), (0.25, 0.75), strict=True):
+        assert edge["arrow"] and not edge["reverse"]
+        assert edge["start"] == ("bottom" if vertical else "right")
+        assert edge["end"] == ("top" if vertical else "left")
+        for field in ("start_at", "end_at"):
+            assert edge[field] == pytest.approx(at, abs=0.01)
+    scene = Scene.model_validate(
+        {
+            "width": im.width / scale,
+            "height": im.height / scale,
+            "pages": [{"id": "test", "solids": solids, "edges": edges}],
+        }
+    )
+    path = tmp_path / "pair.pptx"
+    core.create(scene, path)
+    core.verify(scene, core.inspect(path))
+
+
+def test_outer_contour_remains_a_frame():
+    solids = [(5, 20, 60, 90), (100, 20, 60, 90)]
+    for box in ((5, 20, 155, 90), (65, 20, 35, 90), (65, 40, 55, 30)):
+        assert not topology._between_solids({"box": box}, solids, 2)
