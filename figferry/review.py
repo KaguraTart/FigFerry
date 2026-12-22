@@ -405,12 +405,28 @@ def review_page(page, canvas, readback=(), original=None, rendered=None, region=
             )
     for key, box in boxes.items():
         if key in nodes and bounds_score(nodes[key], box) < LIMITS["geometry"]:
+            actual = nodes[key]
+            evidence = f"Expected frame {box}, measured {(actual.x, actual.y, actual.w, actual.h)}"
+            action = "Restore the reference frame."
+            face = shapes.get(key + ".front")
+            if (
+                key not in shapes
+                and face is not None
+                and face.group == key
+                and bounds_score(face, box) >= LIMITS["geometry"]
+            ):
+                evidence += f". The expected box matches {face.id} alone."
+                action = (
+                    f"Remeasure the source. Use {face.id} for the front face and {key} for "
+                    "the union including depth or layers. Keep the original inventory for "
+                    "comparison and confirm any new measurements independently."
+                )
             issues.append(
                 finding(
                     "bounds_mismatch",
                     [key],
-                    f"Expected frame {box}",
-                    "Restore the reference frame.",
+                    evidence,
+                    action,
                     "Frame IoU reaches 0.95.",
                     "warning",
                 )

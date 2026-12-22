@@ -38,6 +38,23 @@ def test_wrong_group_frame_and_label_do_not_rewrite_members():
     assert p.model_dump() == before
 
 
+def test_repeated_front_box_explains_the_depth_error_without_approving_it():
+    p = specimen()
+    p.review.bounds["sample"] = p.review.bounds["sample.front"]
+    before = p.model_dump()
+    report = review.review_page(p, (300, 200))
+    (problem,) = report["findings"]
+    assert not report["passed"]
+    assert problem["code"] == "bounds_mismatch"
+    assert "sample.front" in problem["evidence"]
+    assert "including depth" in problem["correction"]
+    assert not pipeline._fix_page(p, report["findings"], (300, 200), {})
+    assert p.model_dump() == before
+    p.review.bounds["sample"] = (1, 1, 20, 40)
+    other = review.review_page(p, (300, 200))["findings"][0]
+    assert "sample.front" not in other["evidence"]
+
+
 def test_group_transcription_checks_every_nonempty_label_in_order():
     p = Page(
         id="row",
