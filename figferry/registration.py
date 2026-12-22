@@ -6,7 +6,73 @@ from itertools import pairwise
 from math import dist
 
 from . import comparison, layout, review, routing
-from .model import endpoints
+from .model import endpoints, ports
+
+
+def align_crop_ports(page, restored):
+    """Land on a restored frame without sending branches along its border."""
+    if not restored:
+        return []
+    nodes = endpoints(page)
+    paths = {e.id: routing.route(page, e, nodes) for e in page.edges}
+    panels = routing.panels(page)
+    changes = []
+    for i, e in enumerate(page.edges):
+        if e.turn or e.via or e.bend or e.gap_at:
+            continue
+        at_source = e.source in restored
+        if at_source == (e.target in restored):
+            continue
+        frame = nodes[e.source if at_source else e.target]
+        if not frame.image_insets or (e.start_at if at_source else e.end_at) is not None:
+            continue
+        sides = ports(nodes[e.source], nodes[e.target], e)
+        side = sides[0 if at_source else 1]
+        path = paths[e.id] if at_source else paths[e.id][::-1]
+        # A short guide on the frame can mark the actual exit of the branch.
+        # A straight incoming lead can keep the level of its opposite port.
+        axis = int(side in ("left", "right"))
+        pos, length = (frame.y, frame.h) if axis else (frame.x, frame.w)
+        offset = path[1][axis] - pos
+        if min(offset, length - offset) < max(1, e.width):
+            continue
+        updated = {
+            "start" if at_source else "end": side,
+            "start_at" if at_source else "end_at": offset / length,
+        }
+        if e.waypoints:
+            if (
+                abs(path[0][1 - axis] - path[1][1 - axis]) > max(1, e.width)
+                or abs(path[1][axis] - path[2][axis]) > 0.1
+            ):
+                continue
+            updated["waypoints"] = (e.waypoints[1:] if at_source else e.waypoints[:-1]) or None
+        elif abs(offset - length / 2) < 0.1 or {sides[0], sides[1]} not in (
+            {"left", "right"},
+            {"top", "bottom"},
+        ):
+            continue
+        candidate = e.model_copy(update=updated)
+        proposed = routing.route(page, candidate, nodes)
+        a, b = proposed[:2] if at_source else proposed[-2:][::-1]
+        if not routing._outward(side, a, b) or dist(a, b) < 4 * e.width:
+            continue
+        if any(routing.hits([a, b], block) for block in routing.obstacles(page, e, nodes, panels)):
+            continue
+        runs = list(routing.straight_runs([a, b]))
+        if any(
+            routing.shared_lane(
+                runs, list(routing.straight_runs(paths[other.id])), (e.width + other.width) / 2
+            )
+            or any(routing.crossing(a, b, c, d) for c, d in pairwise(paths[other.id]))
+            for other in page.edges
+            if other.id != e.id
+        ):
+            continue
+        page.edges[i] = candidate
+        paths[e.id] = proposed
+        changes.append(("align_crop_port", e.id))
+    return changes
 
 
 def _match(original, observed, box, radius):

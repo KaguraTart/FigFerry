@@ -313,7 +313,7 @@ class Page(Spec):
             if edge.source not in nodes or edge.target not in nodes or edge.source == edge.target:
                 raise ValueError(f"Invalid endpoint on {self.id}/{edge.id}")
             for key, at in ((edge.source, edge.start_at), (edge.target, edge.end_at)):
-                if at is not None and key not in groups:
+                if at is not None and key not in groups and not nodes[key].image_insets:
                     raise ValueError(f"Fractional ports require a native group: {key}")
             if edge.under and (edge.under not in nodes or nodes[edge.under].group):
                 raise ValueError("Layer target must be a top-level node or group")

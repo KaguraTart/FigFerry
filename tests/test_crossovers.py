@@ -8,7 +8,7 @@ from lxml import etree as ET
 from PIL import Image
 from pydantic import ValidationError
 
-from figferry import core, crossovers, pipeline, projection, review, routing
+from figferry import core, crossovers, pipeline, projection, registration, review, routing
 from figferry.model import Edit, Node, Scene, endpoints
 
 
@@ -205,6 +205,89 @@ def test_crop_must_fit_and_cannot_cover_a_passing_connector():
         assert not projection.restore_bounds(p, n, box, (420, 260))
         assert original == n
     assert projection.restore_bounds(p, n, (100, 50, 45, 32), (420, 260))
+
+
+@pytest.mark.parametrize("fmt", ["pptx", "drawio"])
+def test_native_crop_branches_keep_distinct_measured_sites(tmp_path, fmt):
+    Image.new("RGB", (90, 60), "#C4C0EF").save(tmp_path / "sample.png")
+    s = Scene.model_validate(
+        {
+            "width": 400,
+            "height": 300,
+            "pages": [
+                {
+                    "id": "main",
+                    "nodes": [
+                        {
+                            "id": "sample",
+                            "kind": "image",
+                            "x": 120,
+                            "y": 40,
+                            "w": 90,
+                            "h": 60,
+                            "reason": "Cell texture",
+                            "image": "sample.png",
+                        },
+                        {"id": "left", "x": 15, "y": 65, "w": 40, "h": 30},
+                        {"id": "branch", "x": 120, "y": 180, "w": 30, "h": 30},
+                    ],
+                    "edges": [
+                        {
+                            "id": "feed",
+                            "source": "left",
+                            "target": "sample",
+                            "start": "right",
+                            "end": "left",
+                        },
+                        {
+                            "id": "arm",
+                            "source": "sample",
+                            "target": "branch",
+                            "start": "bottom",
+                            "end": "top",
+                            "waypoints": [[135, 100.5], [135, 150]],
+                        },
+                    ],
+                    "review": {
+                        "bounds": {"sample": [110, 40, 100, 60]},
+                        "regions": [{"id": "main", "bounds": [0, 0, 400, 300]}],
+                    },
+                }
+            ],
+        }
+    )
+    p = s.pages[0]
+    findings = [{"code": "bounds_mismatch", "objects": ["sample"]}]
+    fixes = pipeline._fix_page(p, findings, (400, 300), {})
+    assert [c["operation"] for c in fixes].count("align_crop_port") == 2
+    assert not conflicts(p)
+    s = Scene.model_validate_json(s.model_dump_json(exclude_defaults=True))
+    path = tmp_path / ("branch." + fmt)
+    core.create(s, path, folder=tmp_path)
+    raw = core.inspect(path)
+    core.verify(s, raw)
+    items = {n["id"]: n for n in raw["pages"][0]["items"]}
+    assert items["feed"]["route"][-1] == [110, 80]
+    assert items["arm"]["route"] == [[135, 100], [135, 150], [135, 180]]
+    moved = tmp_path / ("shifted." + fmt)
+    core.modify(path, moved, [Edit(page="main", id="sample", x=118)], core.digest(path))
+    items = {n["id"]: n for n in core.inspect(moved)["pages"][0]["items"]}
+    assert items["feed"]["route"][-1] == [118, 80]
+    assert items["arm"]["route"][0] == [143, 100]
+
+
+def test_new_frame_ports_do_not_move_an_obstructed_lead():
+    p = wires().pages[0]
+    n = p.nodes[3]
+    n.kind, n.image, n.reason, n.image_insets = "image", "tile.png", "Cell texture", (2, 0, 0, 0)
+    n.y += 10
+    # Remove unrelated crossovers so the small label is the only obstacle.
+    p.edges = p.edges[1:2]
+    p.nodes.append(Node(id="label", x=235, y=82, w=10, h=5, text="1"))
+    assert not registration.align_crop_ports(p, {"b"})
+    p.nodes.pop()
+    assert registration.align_crop_ports(p, {"b"})
+    assert not registration.align_crop_ports(p, {"b"})
 
 
 @pytest.mark.parametrize("other", ["missing", "flow", "second"])

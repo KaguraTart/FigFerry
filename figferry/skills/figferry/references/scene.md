@@ -32,6 +32,8 @@ Use `"gap_at":["return"]` on one edge when an independent edge named `return` pa
 
 An unrotated top-level image can keep its measured outer frame while excluding a nearby label or arrow from its crop. Set `"image_insets":[4,2,0,0]` for a crop starting 4 pt from the left and 2 pt from the top, flush with the right and bottom. Insets are nonnegative and must leave visible contents. The image and frame move as a group. Connect edges to its original ID.
 
+Framed crops also accept fractional ports. For example, `"start":"bottom","start_at":0.25` binds a branch a quarter of the way across the bottom of the measured frame. When restoring a crop, correction can replace a redundant waypoint along its edge with a port at the measured exit. It leaves explicitly assigned fractions in place.
+
 A shape accepts opacity between zero and one for its fill and rotation in degrees. For native tables, header_color controls the header lettering and grid_color sets the cell borders.
 
 When an arrow in the original inventory starts upstream of a fork, keep its logical endpoints. For example, use `"arrows":{"e":["A","B"]},"links":{"root":["A","j1"],"branch":["j1","j2"]},"via_links":{"e":["root","branch"]}` in the review. Bind the final arrow `e` from `j2` to `B` and include both plain links as edges. The reviewer checks every named link in order and requires intermediate nodes to be actual junctions. Multiple arrows may share the same trunk. Omit `via_links` for directly bound arrows.

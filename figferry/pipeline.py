@@ -44,6 +44,7 @@ def _fix_page(page, findings, canvas, rejected):
     plan = page.review
     changed = []
     reroute = set()
+    restored = set()
     for f in findings:
         code, keys = f["code"], f["objects"]
         if code.startswith("connector_"):
@@ -65,6 +66,9 @@ def _fix_page(page, findings, canvas, rejected):
             n = by_id[keys[0]]
             if projection.restore_bounds(page, n, plan.bounds[n.id], canvas):
                 changed.append((code, n.id))
+                if n.image_insets:
+                    restored.add(n.id)
+    changed.extend(registration.align_crop_ports(page, restored))
     for n in page.nodes:
         if fixed := layout.fit(n):
             n.size = fixed.size
@@ -72,6 +76,8 @@ def _fix_page(page, findings, canvas, rejected):
     if any(f["code"] in ("text_collision", "text_overflow") for f in findings):
         changed.extend(layout.place_captions(page, canvas))
     if reroute:
+        # Compare detours against the ports already assigned to the new frames.
+        edges = {e.id: e for e in page.edges}
         nodes = endpoints(page)
         # Visibly separate independently verified routes before moving any long returns.
         separated = crossovers.repair(page, findings, nodes)
@@ -166,7 +172,8 @@ def _draw_and_review(scene, path, folder, sources, region, capture=None):
 def _regression(previous, pages, changes):
     for old, new in zip(previous, pages):
         rerouted = any(
-            c["operation"] in ("reroute", "separate_crossing") and c["page"] == old["page"]
+            c["operation"] in ("reroute", "separate_crossing", "align_crop_port")
+            and c["page"] == old["page"]
             for c in changes
         )
         if rerouted and not new["passed"]:
