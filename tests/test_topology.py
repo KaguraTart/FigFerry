@@ -7,9 +7,9 @@ import pytest
 from lxml import etree as ET
 from PIL import Image, ImageDraw
 
-from figferry import core, measure, projection, review
+from figferry import core, measure, pipeline, projection, review
 from figferry.lease import Control
-from figferry.model import Edit, Page, Scene
+from figferry.model import Design, Edit, Page, Scene
 from figferry.server import build
 
 
@@ -351,3 +351,50 @@ def test_single_tip_snaps_to_nearest_rail(tmp_path):
     assert len(data["junctions"]) == 1
     assert len(data["paths"]) == 4
     assert sum("junction" in k for p in data["paths"] for k in p) == 3
+
+
+def test_logical_endpoint_through_a_real_fork():
+    scene = assembly()
+    page = scene.pages[0]
+    page.review = Design(
+        regions=[
+            {"id": "source", "bounds": [0, 0, 280, 280]},
+            {"id": "east", "bounds": [280, 0, 200, 280]},
+        ],
+        arrows={"a": ("S", "endA"), "b": ("S", "endB")},
+        links={"trunk": ("S", "fork")},
+        via_links={"a": ["trunk"], "b": ["trunk"]},
+    )
+    assert not list(review.semantics(page))
+    original = page.review.model_copy(deep=True)
+    page.edges[1].reverse = True
+    assert [i["code"] for i in review.semantics(page)] == ["wrong_direction"]
+    pipeline._fix_page(page, list(review.semantics(page)), (480, 280), {})
+    assert not page.edges[1].reverse
+    page.edges[0].source = "endB"
+    report = review.review_page(page, (480, 280), region="east")
+    assert not report["passed"]
+    assert "wrong_branch_link" in {f["code"] for f in report["findings"]}
+    page.edges[0].source = "S"
+    next(n for n in page.nodes if n.id == "fork").kind = "rect"
+    assert {i["code"] for i in review.semantics(page)} == {"invalid_branch_path"}
+    page.review.via_links.clear()
+    with pytest.raises(ValueError, match="via_links"):
+        page.review.check_against(original, "example")
+
+
+def test_multiple_shared_hops_are_ordered_and_acyclic():
+    data = {
+        "regions": [{"id": "r", "bounds": [0, 0, 100, 80]}],
+        "arrows": {"exit": ("start", "last")},
+        "links": {"p": ("start", "a"), "q": ("b", "a"), "r": ("b", "c")},
+        "via_links": {"exit": ["p", "q", "r"]},
+    }
+    plan = Design(**data)
+    assert plan.branch_points("exit") == ["a", "b", "c"]
+    assert plan.arrow_sites("exit") == ("c", "last")
+    for invalid in (["p", "r"], ["p", "p"], ["unknown"]):
+        with pytest.raises(ValueError, match="branch|revisits"):
+            Design(**{**data, "via_links": {"exit": invalid}})
+    with pytest.raises(ValueError, match="Unknown arrow"):
+        Design(**{**data, "via_links": {"unseen": ["p"]}})

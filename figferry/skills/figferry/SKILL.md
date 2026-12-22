@@ -24,6 +24,8 @@ PowerPoint 的公式、单独变量、上下标和组合符号使用原生公式
 
 ## 密集图与长回路
 
+原图清单中的箭头若从分支上游发出，保留 `review.arrows` 的逻辑起终点，用 `review.via_links` 按顺序列出这条箭头经过的无箭头主干 ID。最后一段从末接点连到原目标。每段都要实际绘制，并在 `review.links` 登记。普通直接连接不需要这个字段。
+
 遇到分支和立体结构，先调用 `trace_figure` 或 `figferry trace source.png`。局部与全图使用相同的 width。对照放大的原图，沿每条线追踪到实际端点。区分普通交叉、实心接点、折角与并行虚线。确认后才把接点写入页面 `junctions`，每个接点至少连接三个不同对象。有方向的边写入 `review.arrows`，无箭头主干设置 `arrow=false` 并记入 `review.links`。只有路径中间的折点才写入 waypoints。
 
 核对 `solids` 中各候选的前表面、厚度方向、可见面颜色或叠片层数。仅将确认后的 `solid` 对象放入页面的 `solids`，连接线绑定到组合 ID。正面文字与坐标清单用 `组合ID.front`。不要把候选接点数或轮廓支持度当作复刻分数。

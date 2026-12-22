@@ -28,6 +28,8 @@ For a complex return path, set `waypoints` to the ordered list of absolute inter
 
 A shape accepts opacity between zero and one for its fill and rotation in degrees. For native tables, header_color controls the header lettering and grid_color sets the cell borders.
 
+When an arrow in the original inventory starts upstream of a fork, keep its logical endpoints. For example, use `"arrows":{"e":["A","B"]},"links":{"root":["A","j1"],"branch":["j1","j2"]},"via_links":{"e":["root","branch"]}` in the review. Bind the final arrow `e` from `j2` to `B` and include both plain links as edges. The reviewer checks every named link in order and requires intermediate nodes to be actual junctions. Multiple arrows may share the same trunk. Omit `via_links` for directly bound arrows.
+
 Trace measurements use the centre of the visible stroke. Preserve `width` on connectors and `line_width` on frames and solids when these match the original. Stacks accept an optional `layer_fills` list with one colour per rear sheet, ordered from nearest to farthest. The front uses `fill`.
 
 For a shared fork, set `junctions` on the page to e.g. `{"fork":[240,125]}`. Connect at least three distinct neighbours to that ID. The trunk can use `{"id":"feed","source":"block","target":"fork","arrow":false}`. Keep `"links":{"feed":["block","fork"]}` in the review. Use separate directed edges for each downstream arrow and record them in `review.arrows`. A bend or a crossing without a junction does not need an ID.

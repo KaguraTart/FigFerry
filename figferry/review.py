@@ -105,7 +105,22 @@ def semantics(page):
                 "Restore both terminals without an arrowhead.",
                 "Shared trunk is connected.",
             )
-    for key, expected in plan.arrows.items():
+    for key in plan.arrows:
+        expected = plan.arrow_sites(key)
+        if key in plan.via_links:
+            wrong = [
+                point
+                for point in plan.branch_points(key)
+                if point not in nodes or nodes[point].kind != "junction"
+            ]
+            if wrong:
+                yield finding(
+                    "invalid_branch_path",
+                    [key, *wrong],
+                    f"Arrow {key} leaves its trunk through a missing or non-junction object",
+                    "Use a verified junction for every internal branch point.",
+                    "The full source-to-arrow path is bound through junctions.",
+                )
         e = edges.get(key)
         if e is None:
             yield finding(
@@ -257,6 +272,7 @@ def score(ids, issues, shapes, lines, expected, match):
             "wrong_direction",
             "wrong_endpoints",
             "wrong_branch_link",
+            "invalid_branch_path",
             "unchecked_branch_link",
         ):
             bad_edges.update(item["objects"])
@@ -425,6 +441,12 @@ def review_page(page, canvas, readback=(), original=None, rendered=None, region=
             keys.update(unlocated)
             keys.update(e.id for e in page.edges if e.source in keys or e.target in keys)
             keys.update(k for k, (a, b) in expected_edges.items() if a in keys or b in keys)
+            # A failed or missing trunk must also block the destination region.
+            before_paths = keys.copy()
+            for key, links in plan.via_links.items():
+                if key in before_paths or not before_paths.isdisjoint(links):
+                    keys.add(key)
+                    keys.update(links)
             for key, (x, y, w, h) in boxes.items():
                 a, b, c, d = r.bounds
                 if a <= x + w / 2 <= a + c and b <= y + h / 2 <= b + d:

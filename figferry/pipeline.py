@@ -43,7 +43,7 @@ def _fix_page(page, findings, canvas, rejected):
                 rejected.setdefault((page.id, key), []).append(routing.route(page, edges[key]))
         elif code == "wrong_direction":
             e = edges[keys[0]]
-            e.reverse = plan.arrows[e.id][0] == e.target
+            e.reverse = plan.arrow_sites(e.id)[0] == e.target
             e.arrow = True
             changed.append((code, e.id))
         elif code == "wrong_text":

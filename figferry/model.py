@@ -193,6 +193,9 @@ class Design(Spec):
     texts: dict[Id, str] = Field(default_factory=dict)
     arrows: dict[Id, tuple[Id, Id]] = Field(default_factory=dict)
     links: dict[Id, tuple[Id, Id]] = Field(default_factory=dict)
+    via_links: dict[Id, Annotated[list[Id], Field(min_length=1, max_length=128)]] = Field(
+        default_factory=dict, max_length=10000
+    )
     bounds: dict[Id, Box] = Field(default_factory=dict)
     rasters: dict[Id, Annotated[str, Field(min_length=8)]] = Field(default_factory=dict)
 
@@ -204,14 +207,39 @@ class Design(Spec):
             raise ValueError("Expected arrows require different endpoints")
         if self.links.keys() & self.arrows.keys() or any(a == b for a, b in self.links.values()):
             raise ValueError("Keep undirected links distinct from arrows and bind both ends")
+        for key in self.via_links:
+            self.branch_points(key)
         return self
+
+    def branch_points(self, key: str):
+        """Walk the specific source path. Connectivity alone cannot identify the input at a merge."""
+        if key not in self.arrows:
+            raise ValueError(f"Unknown arrow in via_links: {key}")
+        current, target = self.arrows[key]
+        seen = {current, target}
+        points = []
+        for name in self.via_links.get(key, ()):
+            link = self.links.get(name)
+            if not link or current not in link:
+                raise ValueError(f"Disconnected branch {key} at link {name}")
+            current = link[1] if current == link[0] else link[0]
+            if current in seen:
+                raise ValueError(f"Branch {key} revisits {current} at link {name}")
+            points.append(current)
+            seen.add(current)
+        return points
+
+    def arrow_sites(self, key: str):
+        source, target = self.arrows[key]
+        points = self.branch_points(key)
+        return (points[-1] if points else source), target
 
     def check_against(self, original: Design, page_id: str):
         """Allow additional observations but never drop or rewrite existing evidence."""
         changes = []
         if self.reference != original.reference:
             changes.append("reference")
-        for field in ("regions", "texts", "arrows", "links", "rasters", "bounds"):
+        for field in ("regions", "texts", "arrows", "links", "via_links", "rasters", "bounds"):
             before, after = getattr(original, field), getattr(self, field)
             if field == "regions":
                 before = {r.id: r.bounds for r in before}
