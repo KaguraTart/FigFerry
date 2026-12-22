@@ -1,6 +1,6 @@
 # FigFerry
 
-[中文](README.md) · [Quick start](#01-quick-start) · [Drawing prompts](#02-drawing-prompts) · [Example](#03-reconstruction-example) · [Output](#04-output-options) · [Live editing](#05-send-requests-from-powerpoint) · [Manual setup](#06-manual-setup) · [Credits and license](#99-credits-and-license)
+[中文](README.md) · [Quick start](#01-quick-start) · [Drawing prompts](#02-drawing-prompts) · [Gallery](#03-reconstruction-gallery) · [Output](#04-output-options) · [Live editing](#05-send-requests-from-powerpoint) · [Manual setup](#06-manual-setup) · [Credits and license](#99-credits-and-license)
 
 Give your agent a reference image or describe a research workflow. FigFerry turns it into an editable figure. Change labels and drag shapes in PowerPoint, and the connectors follow.
 
@@ -113,15 +113,48 @@ Use Microsoft YaHei. Deliver one editable file named Sampling.pptx.
 
 Run `figferry trace source.png` locally to find orthogonal branches, arrow tips, projected blocks and stacks. Check these candidates against the original. Use `junctions` for shared points and `solids` for editable groups. Inspect diagonal and curved connections separately. [See the input format](figferry/skills/figferry/references/scene.md)
 
-## 03 Reconstruction example
+## 03 Reconstruction gallery
+
+Open any image at full size to inspect equations, connectors and labels.
+
+### Task-driven 3D Gaussian map updates
 
 <p align="center">
-  <a href="examples/airspace.png"><img src="examples/airspace.png" width="480" alt="Layered airspace for fixed routes with vertical corridors, takeoff and landing sites, and a geofenced area"></a>
+  <a href="examples/gaussian-map.png"><img src="examples/gaussian-map.png" width="960" alt="Task-driven 3D Gaussian map updates"></a>
 </p>
 
-<p align="center">Airspace layout for fixed routes · <a href="examples/airspace.png">View full size</a></p>
+<details>
+<summary>Compare the all-vector reconstruction of the same framework</summary>
 
-Start with the airspace layers and vertical passages. Place the aircraft, buildings and landing sites next. Compare the height labels, compass directions and arrow endpoints against the reference.
+<p align="center">
+  <a href="examples/gaussian-map-vector.png"><img src="examples/gaussian-map-vector.png" width="960" alt="All-vector reconstruction of the 3D Gaussian map update framework"></a>
+</p>
+
+</details>
+
+### Low-altitude air route network
+
+<p align="center">
+  <a href="examples/route-network.png"><img src="examples/route-network.png" width="960" alt="Low-altitude air route network"></a>
+</p>
+
+### Cooperative perception and edge computing
+
+<p align="center">
+  <a href="examples/cooperative-perception.png"><img src="examples/cooperative-perception.png" width="800" alt="Cooperative perception and edge computing"></a>
+</p>
+
+### Four ways to organize airspace
+
+<p align="center">
+  <a href="examples/airspace-structures.png"><img src="examples/airspace-structures.png" width="960" alt="Four ways to organize airspace"></a>
+</p>
+
+### Layered airspace for fixed routes
+
+<p align="center">
+  <a href="examples/airspace.png"><img src="examples/airspace.png" width="480" alt="Layered airspace for fixed routes"></a>
+</p>
 
 ### Download an editable example
 

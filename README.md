@@ -1,6 +1,6 @@
 # FigFerry · 绘舟
 
-[English](README.en.md) · [快速开始](#01-快速开始) · [绘图提示词](#02-绘图提示词) · [复刻示例](#03-复刻示例) · [输出方式](#04-输出方式) · [实时绘图](#05-在-powerpoint-中发送指令) · [手动安装](#06-手动安装) · [致谢与开源](#99-致谢与开源)
+[English](README.en.md) · [快速开始](#01-快速开始) · [绘图提示词](#02-绘图提示词) · [复刻成果](#03-复刻成果) · [输出方式](#04-输出方式) · [实时绘图](#05-在-powerpoint-中发送指令) · [手动安装](#06-手动安装) · [致谢与开源](#99-致谢与开源)
 
 把参考图或一段研究思路发给智能体，绘舟会画成可编辑的科研图。你可以在 PowerPoint 里直接改字、拖动节点，连接线会跟着移动。
 
@@ -104,15 +104,48 @@ figferry复刻这张图[嵌入图片]
 
 使用 `figferry trace source.png` 可在本地查找正交分支、箭头、立体块和叠片。按原图核对候选结果后，用 `junctions` 记录接点，用 `solids` 生成可编辑组合。斜线和曲线需另行核对。[查看对象格式](figferry/skills/figferry/references/scene.md)
 
-## 03 复刻示例
+## 03 复刻成果
+
+点击图片查看原尺寸，放大核对公式、连线和标注。
+
+### 任务驱动的三维高斯地图更新框架
 
 <p align="center">
-  <a href="examples/airspace.png"><img src="examples/airspace.png" width="480" alt="固定航路空域划分图，展示分层航路、垂直通道、起降点和地理围栏"></a>
+  <a href="examples/gaussian-map.png"><img src="examples/gaussian-map.png" width="960" alt="任务驱动的三维高斯地图更新框架"></a>
 </p>
 
-<p align="center">管道化固定航路空域划分 · <a href="examples/airspace.png">查看原尺寸图片</a></p>
+<details>
+<summary>对照查看同一框架的全矢量复刻版</summary>
 
-这张图可以分三步复刻。先画分层空域和垂直通道，再放置飞行器、建筑和起降点，最后对照原图核对高度标注、方向和箭头端点。
+<p align="center">
+  <a href="examples/gaussian-map-vector.png"><img src="examples/gaussian-map-vector.png" width="960" alt="三维高斯地图更新框架全矢量版"></a>
+</p>
+
+</details>
+
+### 低空航路网概念框架
+
+<p align="center">
+  <a href="examples/route-network.png"><img src="examples/route-network.png" width="960" alt="低空航路网概念框架"></a>
+</p>
+
+### 协同感知与边缘计算
+
+<p align="center">
+  <a href="examples/cooperative-perception.png"><img src="examples/cooperative-perception.png" width="800" alt="协同感知与边缘计算"></a>
+</p>
+
+### 四种空域组织方式
+
+<p align="center">
+  <a href="examples/airspace-structures.png"><img src="examples/airspace-structures.png" width="960" alt="四种空域组织方式"></a>
+</p>
+
+### 管道化固定航路空域划分
+
+<p align="center">
+  <a href="examples/airspace.png"><img src="examples/airspace.png" width="480" alt="管道化固定航路空域划分"></a>
+</p>
 
 ### 下载可编辑示例
 
