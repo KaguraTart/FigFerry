@@ -256,7 +256,7 @@ async function current(ctx){
   $("doc").textContent=tr(brief.document);
   $("page").textContent=slide?(ids.indexOf(slide.id)+1)+" / "+ids.length:tr("请选择一页");
   lastProbe=Date.now();
-  return {slide,ids,pageSize};
+  return {slide,ids,pageSize,slides:all.items};
 }
 async function requireWide(ctx,focus){
   let size=focus.pageSize, tolerance=0.01;
@@ -295,18 +295,21 @@ async function snapshot(ctx,focus){
   });
   const data=JSON.stringify([sid,brief.document,ids,slide.id,focus.pageSize,objects]);
   const revision=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(data))),b=>b.toString(16).padStart(2,"0")).join("");
-  return {...brief,revision,objects,session:sid};
+  return {...brief,page:slide.id,revision,objects,session:sid};
 }
 async function execute(cmd){
   if(cmd.session!==sid) throw Error(tr("任务窗格已发生变化。"));
   return PowerPoint.run(async ctx=>{
     const focus=await current(ctx);
+    // Only the follow-up preview can read an unselected page. Verify its revision below.
+    const background=cmd.action==="preview" && cmd.inserted && cmd.inserted===execute.lastInserted;
+    if(background)focus.slide=focus.slides.find(s=>s.id===cmd.inserted);
     const info=await snapshot(ctx,focus);
     if(cmd.action==="inspect") return info;
     if(info.revision!==cmd.revision)throw Error(tr("文稿或当前页已变化，请重新检查。"));
     if(!brief.capabilities[cmd.action])throw Error(tr("当前 PowerPoint 版本不支持此操作。"));
     const again=await current(ctx);
-    if(!again.slide || again.slide.id!==focus.slide.id)throw Error(tr("已切换页面。"));
+    if(!background && (!again.slide || again.slide.id!==focus.slide.id))throw Error(tr("已切换页面。"));
     if(["insert","edit","move"].includes(cmd.action))await requireWide(ctx,again);
     if(cmd.action==="insert"){
       ctx.presentation.insertSlidesFromBase64(cmd.data,{targetSlideId:focus.slide.id,formatting:"KeepSourceFormatting"});
@@ -314,11 +317,11 @@ async function execute(cmd){
       const updated=await current(ctx);
       const added=updated.ids.filter(id=>!focus.ids.includes(id));
       if(added.length!==1)throw Error(tr("插入结果不明确，请先核对文稿，避免重复。"));
-      ctx.presentation.setSelectedSlides([added[0]]);
-      await ctx.sync();
-      const read=await current(ctx);
-      if(!read.slide || read.slide.id!==added[0]) throw Error(tr("已插入，请选中新页核对。"));
-      return {...await snapshot(ctx,read),inserted:added[0],saved:false};
+      const slide=updated.slides.find(s=>s.id===added[0]);
+      if(!slide)throw Error(tr("已插入，请选中新页核对。"));
+      execute.lastInserted=slide.id;
+      const read=await snapshot(ctx,{...updated,slide});
+      return {...read,inserted:slide.id,selectedPage:updated.slide?.id,saved:false};
     }
     if(cmd.action==="move"){
       const index=info.objects.findIndex(o=>o.id===cmd.id);

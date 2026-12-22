@@ -160,7 +160,7 @@ def _draw_and_review(scene, path, folder, sources, region, capture=None):
         if src is not None and image is not None and path.suffix.lower() == ".pptx":
             image = widescreen.Placement.fit(scene.width, scene.height).artwork(image)
         readback = [i for i in data["issues"] if i["object"].split("/", 1)[0] == p.id]
-        result = review.review_page(p, (scene.width, scene.height), readback, src, image, region)
+        result = review.review_page(p, (scene.width, scene.height), readback, src, image, region, folder=folder)
         if src is not None and image is not None and not result["passed"]:
             result["alignment"] = registration.suggest(
                 p, (scene.width, scene.height), src, image, region

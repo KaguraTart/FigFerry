@@ -353,7 +353,7 @@ def score(ids, issues, shapes, lines, expected, match, frames=None):
     }
 
 
-def review_page(page, canvas, readback=(), original=None, rendered=None, region=None):
+def review_page(page, canvas, readback=(), original=None, rendered=None, region=None, *, folder=None):
     plan = page.review
     boxes = plan.bounds if plan else {}
     nodes = endpoints(page)
@@ -361,6 +361,17 @@ def review_page(page, canvas, readback=(), original=None, rendered=None, region=
     routes = {e.id: routing.route(page, e, nodes) for e in page.edges}
     issues = [*semantics(page), *layout.findings(page, *canvas)]
     images = [n for n in page.nodes if n.image]
+    if folder is not None and original is not None:
+        for n in images:
+            # Check decoded pixels, including renamed copies placed in tiny frames.
+            if comparison.reference(folder, n.image) == original:
+                issues.append(finding(
+                    "whole_reference",
+                    [n.id],
+                    "The embedded image contains the entire reference.",
+                    "Rebuild labels, shapes, tables, charts and connectors as native objects.",
+                    "Crop only an irreducible photo or texture from the original.",
+                ))
     if images and (
         tiled(images, canvas) or (plan and plan.reference and len(images) == len(shapes))
     ):

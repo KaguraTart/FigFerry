@@ -14,9 +14,8 @@ Check my system and existing installation first. Follow the README to set up the
 and install the Skill if supported. Keep my other settings intact. On a Mac with PowerPoint,
 set up the live add-in too.
 
-Default to PowerPoint unless I choose draw.io or WPS during setup or in a specific request.
 Call status, then use create_flow to draw Input → Assignment → Review.
-Verify the two bound connectors. Keep one editable file, tell me where it is and release control.
+Verify the two bound connectors and tell me where the test file is.
 If a step needs my input, give me the exact menus, commands and checks for this computer.
 ```
 
@@ -26,28 +25,18 @@ Open the file and drag **Assignment**. Both arrows should follow the middle node
 
 **PPTX slides use a fixed 16:9 widescreen template (960 × 540 pt).** Plan new figures directly on this slide. FigFerry centers a reconstruction at its original aspect ratio, with space on the sides for portrait images or above and below extra-wide images. This applies to PowerPoint and WPS. draw.io retains the scene dimensions.
 
-Describe **what to draw, how to arrange it, what should stay editable and where to put the result**. Copy any of the following prompts into your agent.
+**Attach the image and ask for the result.** FigFerry works in the background and prefers editable text, shapes, attached connectors, tables and charts. It uses Microsoft YaHei for labels. Only the smallest areas that cannot be reliably redrawn, such as micrographs or complex textures, should be cropped. Labels and arrows stay separate.
 
-### Short prompt
+### Recreate a reference image
 
 ```text
-Use FigFerry to recreate this image. [Attach the image]
+Use FigFerry to recreate this image.
 ```
 
-### Recreate a reference image as a PPTX
+Add a filename or specific changes only when needed.
 
 ```text
-Use FigFerry to fit the complete reference image on a fixed 16:9 slide at its original aspect ratio.
-Use measure_figure to locate frames, labels and lines, then design_figure to record the source.
-For branches and 3D blocks use trace_figure. Zoom in to distinguish crossings from joins.
-Bind the shared trunk and each branch to the junction. Group the faces and keep each layer editable.
-Extract each variable and formula as native PowerPoint math. Verify superscripts and subscripts.
-Use audit_figure and compare each preview to the source. Use correct_figure and recheck
-any region that fails. Once all regions pass, check the full page again.
-Use Microsoft YaHei for all text. Keep boxes, tables and connectors editable.
-Attach both ends of every connector to the corresponding shapes.
-Use small image crops only for photographs or complex textures.
-Deliver a single file named Reference.pptx.
+Use FigFerry to recreate this image. Translate the labels into English and save it as Reference.pptx.
 ```
 
 Incorrect text, reversed arrows and connectors running through labels block delivery. Each region and the whole figure must score at least 95% for geometry and connector clarity and 90% for visual correspondence. The [review guide](figferry/skills/figferry/references/review.md) includes the scoring rules and command examples.
@@ -61,14 +50,14 @@ Local OCR uses Vision with Swift on Mac or Tesseract with the relevant language 
 ### Design a research workflow from text
 
 ```text
-Use FigFerry to draw a 16:9 slide titled “Coordinated UAV planning”.
-Use a white background and Microsoft YaHei. Arrange three columns from left to right.
+Use FigFerry to draw a slide titled “Coordinated UAV planning”.
+Use a white background. Arrange three columns from left to right.
 Give each column a heading and two vertically aligned nodes.
 Task assignment (blue) contains “Parse tasks” and “Match aircraft”.
 Route planning (green) contains “Find routes” and “Check risk”.
 Scheduling (orange) contains “Assign time slots” and “Check conflicts”.
 Connect all six nodes in column order, top to bottom. Route a dashed red arrow along
-the bottom from “Check conflicts” back to “Find routes”. Keep lines clear of text.
+the bottom from “Check conflicts” back to “Find routes”.
 Save the result as Planning.pptx.
 ```
 
@@ -87,12 +76,9 @@ Keep the original and create just one new file, Planning-revised.pptx.
 ### Draw in an open PowerPoint presentation
 
 ```text
-Use FigFerry to check the open PowerPoint presentation and selected slide.
-Insert a new slide directly after it showing
+Use FigFerry to insert a slide after the selected PowerPoint slide showing
 Collect data → Clean data → Model → Evaluate.
-Use four equal-width light blue rounded rectangles and three attached arrows.
-Set all labels in Microsoft YaHei. Read the slide back and check the object count.
-Keep the result in the open presentation without creating a separate file.
+Use four equal-width light blue rounded rectangles and three arrows.
 ```
 
 ### Choose draw.io or WPS
@@ -102,13 +88,13 @@ Use FigFerry to draw a decision flow in draw.io.
 Connect “Request route” to a diamond labeled “Capacity available?”.
 Label the right branch “Yes” and connect it to “Approve flight”.
 Label the lower branch “No”, point it to “Adjust time slot” and loop back to the diamond.
-Bind both ends of each arrow and keep branch labels editable. Deliver only Approval.drawio.
+Save as Approval.drawio.
 ```
 
 ```text
 Use FigFerry to create a horizontal flow for WPS Presentation.
 Show Sample → Check quality → Summarize → Archive in four evenly spaced nodes.
-Use Microsoft YaHei. Deliver one editable file named Sampling.pptx.
+Save as Sampling.pptx.
 ```
 
 Run `figferry trace source.png` locally to find orthogonal branches, arrow tips, projected blocks and stacks. Check these candidates against the original. Use `junctions` for shared points and `solids` for editable groups. Inspect diagonal and curved connections separately. [See the input format](figferry/skills/figferry/references/scene.md)

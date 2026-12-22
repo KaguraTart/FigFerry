@@ -146,6 +146,7 @@ def _check_inserted(body, result, scene, folder):
                 "client": body["client"],
                 "session": body["session"],
                 "revision": result["revision"],
+                "inserted": result["inserted"],
                 "width": 1920,
             }
         )

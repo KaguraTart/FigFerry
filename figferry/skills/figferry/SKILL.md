@@ -7,6 +7,8 @@ description: 使用绘舟 FigFerry 分区复刻、审查、修正或创作科研
 
 使用宿主自身的读图、推理和文件能力。先调用 status 确认工作区、文件支持和渲染器。默认只交付一份可编辑的 PowerPoint 文件。文件操作使用工作副本，不能据此声称连接了应用窗口。不要替用户上传私有材料。
 
+默认后台绘制和核验，不激活窗口、不切换用户选页。优先使用可编辑文字、形状、绑定连接线、表格和图表。只有显微照片、复杂纹理等无法可靠重绘的最小区域才可裁图。将标注和箭头拆出，分别用原生对象重建。
+
 ## 复刻先走四阶段
 
 所有新建 PPTX 固定为 16∶9 宽屏（960 × 540 磅）。创作直接在此页面布局。复刻时保留原图的逻辑坐标，绘舟自动等比缩放、居中留白。不要手工再次加边、拉伸、裁切或更改幻灯片尺寸。WPS 的 PPTX 同样适用。draw.io 保留原画布。
@@ -68,7 +70,7 @@ PowerPoint 的公式、单独变量、上下标和组合符号使用原生公式
 
 用户明确要求实时操作时，先用 powerpoint_status 选文稿，再用 powerpoint_inspect 确认会话、当前页、能力、版本和顶层对象。只有当前页实际返回 officejs-context-sync 才报告已连接。工作副本用文件模式说明。
 
-核对 session 和 revision 后，单行文本可用 powerpoint_edit，绘制新图时直接向 powerpoint_insert 传单页 scene，不传 path，不先调用 create_figure 或 create_flow。新页插在当前页之后并自动选中。写入后重新读取，用 powerpoint_snapshot 省略 output 查看原生预览，允许时传 include_image=true，检查所有文字均为微软雅黑。只在 16∶9 文稿中写入，不修改现有演示文稿的页面尺寸。单页另存和当前文稿保存须分别说明。超时或文稿切换时先核对状态。结束时释放控制权。
+核对 session 和 revision 后，单行文本可用 powerpoint_edit，绘制新图时直接向 powerpoint_insert 传单页 scene，不传 path，不先调用 create_figure 或 create_flow。新页插在当前页之后，按 inserted 核对返回的对象及 live_review，不主动切页。selectedPage 可能仍是原页，不能用当前页预览代替新页验收。后续编辑先重新读取选中页和 revision。只在 16∶9 文稿中写入，不修改现有演示文稿的页面尺寸。单页另存和当前文稿保存须分别说明。超时或文稿切换时先核对状态。结束时释放控制权。
 
 移动顶层图形或组合用 powerpoint_move，按点传入 x 和 y。移动后复查对象位置、关联连线和预览。新建外接组合连线时，把组合 ID 用作端点。连接线用原生 Edge，装饰折线才使用路径。
 

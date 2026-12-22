@@ -11,7 +11,7 @@ from mcp.server.fastmcp import FastMCP, Image
 from mcp.types import CallToolResult, TextContent
 from pydantic import Field
 
-from . import __version__, comparison, core, pipeline, review, widescreen
+from . import DRAWING_DEFAULTS, __version__, comparison, core, pipeline, review, widescreen
 from .lease import Control, home
 from .model import Edit, Scene, flow
 from .preview import find, font_status, preview
@@ -88,7 +88,7 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
         "FigFerry",
         lifespan=sessions.lifespan if sessions else None,
         instructions=(
-            f"Create one editable file per request. Configured default: {default_format}. "
+            f"{DRAWING_DEFAULTS} Create one editable file per request. Configured default: {default_format}. "
             "Use PowerPoint PPTX unless configured or explicitly asked for draw.io or WPS (PPTX). "
             "All PPTX slides are fixed at 960 by 540 pt (16:9). Design new figures on that canvas. "
             "Keep source coordinates for reconstructions. The artwork is fitted and centered automatically. "
@@ -148,6 +148,7 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
             "version": __version__,
             "workspace": str(root),
             "default_format": default_format,
+            "drawing_defaults": DRAWING_DEFAULTS,
             "pptx_template": widescreen.template(),
             "single_output": True,
             "review": {"limits": review.LIMITS, "max_repairs": pipeline.MAX_REPAIRS},

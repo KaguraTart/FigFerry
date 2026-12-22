@@ -359,3 +359,33 @@ def test_explicit_waypoints_missing_from_preview():
     assert comparison.missing_leg(image, points, edge, image.size)
     ImageDraw.Draw(image).line(points, fill=edge.color, width=2)
     assert not comparison.missing_leg(image, points, edge, image.size)
+
+
+def test_background_defaults_and_disguised_reference(tmp_path):
+    from figferry import DRAWING_DEFAULTS
+
+    ctrl = Control("test")
+    try:
+        server = build(tmp_path, ctrl)
+        assert DRAWING_DEFAULTS in server.instructions
+        assert asyncio.run(server.call_tool("status", {}))[1]["drawing_defaults"] == DRAWING_DEFAULTS
+    finally:
+        ctrl.close()
+    source = Image.new("RGB", (960, 540), "white")
+    ImageDraw.Draw(source).rectangle((0, 0, 50, 50), fill="blue")
+    source.save(tmp_path / "ref.png")
+    source.save(tmp_path / "copy.png")
+    assert comparison.design(tmp_path, "ref.png")["drawing_defaults"] == DRAWING_DEFAULTS
+    page = draft().pages[0]
+    page.review.reference = "ref.png"
+    page.review.rasters["photo"] = "Microscopy texture"
+    page.nodes.append(Node(id="photo", kind="image", image="copy.png", x=10, y=10,
+                           w=60, h=60, reason="Microscopy texture"))
+
+    def blocked():
+        result = review.review_page(page, source.size, original=source, rendered=source, folder=tmp_path)
+        return any(i["code"] == "whole_reference" for i in result["findings"])
+
+    assert blocked()
+    source.crop((0, 0, 60, 60)).save(tmp_path / "copy.png")
+    assert not blocked()

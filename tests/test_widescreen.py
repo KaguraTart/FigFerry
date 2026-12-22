@@ -213,3 +213,27 @@ const PowerPoint={run:fn=>fn(ctx)},current=async()=>focus,snapshot=async()=>({re
     subprocess.run(
         ["node", "-"], input=check + body + probe, text=True, encoding="utf-8", check=True
     )
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Requires Node for task pane checks")
+def test_background_insert_reads_new_page_without_selecting_it():
+    source = (bridge.STATIC / "pane.js").read_text(encoding="utf-8")
+    body = source[source.index("async function execute(") : source.index('$("toggle").onclick')]
+    probe = r"""
+const assert=require("node:assert/strict"),sid="pane",tr=x=>x;
+const brief={capabilities:{insert:true,preview:true}},requireWide=async()=>{};
+const items=[{id:"old"}],ctx={sync:async()=>{},presentation:{slides:{items},
+  insertSlidesFromBase64(){items.push({id:"new",getImageAsBase64:()=>({value:"verified"})})}}};
+const PowerPoint={run:fn=>fn(ctx)},current=async()=>({slide:items[0],slides:items,ids:items.map(s=>s.id)});
+const snapshot=async(ctx,f)=>({page:f.slide.id,revision:f.slide.id});
+(async()=>{
+  const r=await execute({action:"insert",session:sid,revision:"old"});
+  assert.equal(r.selectedPage,"old");
+  assert.equal(r.page,"new");
+  const cmd={action:"preview",session:sid,revision:r.revision,inserted:r.inserted};
+  assert.equal((await execute(cmd)).data,"verified");
+  await assert.rejects(execute({...cmd,revision:"stale"}));
+  await assert.rejects(execute({...cmd,action:"edit"}));
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+    subprocess.run(["node", "-"], input=body + probe, text=True, check=True)

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageFilter, ImageStat
 
+from . import DRAWING_DEFAULTS
 from .model import Design
 
 
@@ -44,6 +45,7 @@ def design(root, name, regions=None, width=960):
     plan = Design.model_validate({"reference": name, "regions": boxes})
     return {
         "intent": "recreate",
+        "drawing_defaults": DRAWING_DEFAULTS,
         "pixels": list(image.size),
         "pixels_to_points": factor,
         "width": width,
