@@ -5,13 +5,13 @@ from __future__ import annotations
 from itertools import islice, pairwise
 from math import cos, dist, hypot, radians, sin
 
-from .model import SITES, Edge, Page, endpoints, ports
+from .model import SITES, Edge, Page, endpoints, ports, site_ratio
 
 Point = tuple[float, float]
 
 
-def _site(node, port):
-    x, y = SITES[port]
+def _site(node, port, at=None):
+    x, y = site_ratio(port, at)
     return node.x + node.w * x, node.y + node.h * y
 
 
@@ -21,7 +21,7 @@ def route(page: Page, edge: Edge, nodes=None) -> list[Point]:
         nodes = endpoints(page)
     source, target = nodes[edge.source], nodes[edge.target]
     start, end = ports(source, target, edge)
-    a, b = _site(source, start), _site(target, end)
+    a, b = _site(source, start, edge.start_at), _site(target, end, edge.end_at)
     if edge.waypoints:
         return [a, *edge.waypoints, b]
     if edge.via:
@@ -357,6 +357,10 @@ def detour(page: Page, edge: Edge, width: float, height: float, *, rejected=()) 
         best, score = None, (float("inf"),)
         minimum = clearance if fallback else gap
         for start, end, shape in _choices(source, target, lanes, minimum):
+            if (edge.start_at is not None and start != old_start) or (
+                edge.end_at is not None and end != old_end
+            ):
+                continue
             candidate = Edge(**base, start=start, end=end, **shape)
             points = route(page, candidate, nodes)
             if points in rejected:

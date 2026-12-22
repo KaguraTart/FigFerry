@@ -105,6 +105,8 @@ class Edge(Spec):
     target: Id
     start: Port | None = None
     end: Port | None = None
+    start_at: float | None = Field(None, gt=0, lt=1)
+    end_at: float | None = Field(None, gt=0, lt=1)
     color: Color = "#11796D"
     width: float = Field(2, gt=0, le=50)
     arrow: bool = True
@@ -121,6 +123,10 @@ class Edge(Spec):
     def routing(self):
         if sum([self.bend, self.turn, self.via is not None, self.waypoints is not None]) > 1:
             raise ValueError("Choose a single connector route")
+        if (self.start_at is not None and not self.start) or (
+            self.end_at is not None and not self.end
+        ):
+            raise ValueError("Specify the attachment side for each fractional port")
         return self
 
 
@@ -281,6 +287,9 @@ class Page(Spec):
         for edge in self.edges:
             if edge.source not in nodes or edge.target not in nodes or edge.source == edge.target:
                 raise ValueError(f"Invalid endpoint on {self.id}/{edge.id}")
+            for key, at in ((edge.source, edge.start_at), (edge.target, edge.end_at)):
+                if at is not None and key not in groups:
+                    raise ValueError(f"Fractional ports require a native group: {key}")
             if edge.under and (edge.under not in nodes or nodes[edge.under].group):
                 raise ValueError("Layer target must be a top-level node or group")
             for key in [edge.source, edge.target]:
@@ -357,6 +366,14 @@ class Edit(Spec):
 
 # Site numbering for rectangular DrawingML shapes.
 SITES = {"top": (0.5, 0), "left": (0, 0.5), "bottom": (0.5, 1), "right": (1, 0.5)}
+
+
+def site_ratio(side, at=None):
+    """Distance along a side, measured from the left or top of the frame."""
+    x, y = SITES[side]
+    if at is None:
+        return x, y
+    return (at, y) if x == 0.5 else (x, at)
 
 
 def ports(a, b, edge):

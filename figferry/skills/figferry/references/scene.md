@@ -22,6 +22,8 @@ For a reconstruction, keep the complete scene returned by correction. Its `basel
 
 Use an unrotated rect, round, diamond, ellipse, text, table, image or a top-level group ID as a connector target. Bind a grouped component by the group ID. The PowerPoint backend adds an invisible rectangular member for native connection sites. This lets connectors follow the whole group when it moves. Keep tables and charts at the top level.
 
+To separate branches on a group or solid, pair a side with an optional fraction. For example, `"start":"right","start_at":0.25` places the source a quarter of the way down its right edge. Use `end_at` with `end` for the target. The fraction runs from left to right on horizontal sides and top to bottom on vertical sides. Use a value strictly between 0 and 1. Omit the fraction to use the midpoint.
+
 Preserve order from back to front. Edges go above nodes unless under names a top-level object. Set start and end to top, left, right or bottom. Choose one route option per edge. bend requests an elbow, turn makes a horizontal then vertical route, and via takes an absolute [x, y] point for a four-segment return path. The latter needs distinct endpoint x and y values. Set reverse to place the arrow on the source. head_size accepts sm, med or lg in PowerPoint.
 
 For a complex return path, set `waypoints` to the ordered list of absolute interior corners in points. Omit the two terminal sites. This mode is exclusive with bend, turn and via. It also works for aligned terminals. PowerPoint uses bound native segments joined at movable transparent ports. draw.io uses one edge with waypoints. Keep the whole edge including its arrow in the source inventory. Use the corrected scene when the router finds clearer channels.

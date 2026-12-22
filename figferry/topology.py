@@ -325,17 +325,25 @@ def _bindings(graph, frames, solids, scale, step, unit, outline_mask):
         x, y = p
         side = ("right" if q[0] > x else "left") if q[0] != x else ("bottom" if q[1] > y else "top")
         if junction:
-            return junction, side
+            return junction, side, None
         matches = []
         for key, u, v, length in sites[side]:
             gap = abs(x - u) if q[0] != x else abs(y - v)
             off = abs(x - u) if q[0] == x else abs(y - v)
-            if gap <= limit and off <= min(limit, length * 0.22):
-                matches.append((gap + off, key))
+            if gap > limit:
+                continue
+            # A projected group can host independent ports along the same side.
+            # Avoid guessing where the contour turns around a corner.
+            if key not in nodes and off <= length * 0.45:
+                delta = x - u if q[0] == x else y - v
+                at = round(0.5 + delta / length, 6) if off > step else None
+                matches.append((gap + min(off, step), key, at))
+            elif off <= min(limit, length * 0.22):
+                matches.append((gap + off, key, None))
         matches.sort()
         if not matches or (len(matches) > 1 and matches[1][0] < matches[0][0] + step):
             return None
-        return matches[0][1], side
+        return matches[0][1], side, matches[0][2]
 
     bound = set()
     for i, path in enumerate(graph["paths"], 1):
@@ -358,6 +366,10 @@ def _bindings(graph, frames, solids, scale, step, unit, outline_mask):
             "dashed": path["dashed"],
             "width": path["width"],
         }
+        if a[2] is not None:
+            edge["start_at"] = a[2]
+        if b[2] is not None:
+            edge["end_at"] = b[2]
         if len(points) > 2:
             edge["waypoints"] = points[1:-1]
         path["edge"] = edge

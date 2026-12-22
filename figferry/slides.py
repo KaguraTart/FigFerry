@@ -186,12 +186,27 @@ def draw_node(shapes, n, folder, expressions=None):
     return shape
 
 
-def group_anchor(group):
+def group_anchor(group, side=None, at=None):
     """PowerPoint tracks a member connection site when its group is dragged."""
-    anchor = group.shapes.add_shape(
-        MSO_SHAPE.RECTANGLE, group.left, group.top, group.width, group.height
-    )
-    anchor.name = "anchor:" + group.name
+    x, y, w, h = group.left, group.top, group.width, group.height
+    name = "anchor:" + group.name
+    if at is not None:
+        # Keep the invisible member inside the group. Its edge midpoint is
+        # the requested connection site, including after the group is resized.
+        def interval(pos, length):
+            center = round(at * length)
+            radius = min(center, length - center)
+            if radius == 0:
+                return pos + min(center, length - 1), 1
+            return pos + center - radius, 2 * radius
+
+        if side in ("top", "bottom"):
+            x, w = interval(x, w)
+        else:
+            y, h = interval(y, h)
+        name += f":{side}:{at}"
+    anchor = group.shapes.add_shape(MSO_SHAPE.RECTANGLE, x, y, w, h)
+    anchor.name = name
     anchor.fill.background()
     anchor.line.fill.background()
     style = anchor._element.find(qn("p:style"))
@@ -318,10 +333,16 @@ def serialize(scene, folder):
             shapes[n.id] = draw_node(tree, n, folder, expressions)
         shapes.update(groups)
         terminals = shapes.copy()
-        used = {key for edge in page.edges for key in (edge.source, edge.target)}
-        for key, group in groups.items():
-            if key in used:
-                terminals[key] = group_anchor(group)
+        anchors = {}
+
+        def terminal(key, side, at):
+            if key not in groups:
+                return terminals[key]
+            tag = (key, side if at is not None else None, at)
+            if tag not in anchors:
+                anchors[tag] = group_anchor(groups[key], side, at)
+            return anchors[tag]
+
         sites = {e.id: ports(nodes[e.source], nodes[e.target], e) for e in page.edges}
         for e in _sections(page, slide, terminals, nodes):
             first, last = sites[e.id.split(":")[-1]]
@@ -335,8 +356,8 @@ def serialize(scene, folder):
                 0,
             )
             line.name = e.id
-            line.begin_connect(terminals[e.source], list(SITES).index(a))
-            line.end_connect(terminals[e.target], list(SITES).index(b))
+            line.begin_connect(terminal(e.source, a, e.start_at), list(SITES).index(a))
+            line.end_connect(terminal(e.target, b, e.end_at), list(SITES).index(b))
             # Ellipses have intermediate diagonal connection sites as well.
             for key, port, tag in ((e.source, a, "a:stCxn"), (e.target, b, "a:endCxn")):
                 if key in nodes and nodes[key].kind == "ellipse":
@@ -489,7 +510,8 @@ def inspect(path):
         for group in slide.shapes:
             if group.shape_type == MSO_SHAPE_TYPE.GROUP:
                 for member in group.shapes:
-                    if member.name == "anchor:" + group.name:
+                    tag = "anchor:" + group.name
+                    if member.name == tag or member.name.startswith(tag + ":"):
                         ids[str(member.shape_id)] = group.name
         cells = []
         for s in shapes:

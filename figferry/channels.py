@@ -33,9 +33,11 @@ def _walls(path, margin):
             x, y = x + dx, y + dy
 
 
-def _pads(node, tip, boxes, width, height):
+def _pads(node, tip, boxes, width, height, side=None, at=None):
     for port, (u, v) in SITES.items():
-        x, y = routing._site(node, port)
+        if at is not None and port != side:
+            continue
+        x, y = routing._site(node, port, at)
         pad = (x + (2 * u - 1) * tip, y + (2 * v - 1) * tip)
         if not (0 < pad[0] < width and 0 < pad[1] < height):
             continue
@@ -165,9 +167,27 @@ def _path(page, edge, nodes, panels, fixed, canvas, gap, divisions, *, separate=
     tip = edge.width * {"sm": 2, "med": 3, "lg": 4}[edge.head_size] if edge.arrow else 0
     barriers = boxes + walls
     starts = dict(
-        _pads(source, max(gap + 0.2, tip if edge.reverse else 0), barriers, width, height)
+        _pads(
+            source,
+            max(gap + 0.2, tip if edge.reverse else 0),
+            barriers,
+            width,
+            height,
+            edge.start,
+            edge.start_at,
+        )
     )
-    ends = dict(_pads(target, max(gap + 0.2, 0 if edge.reverse else tip), barriers, width, height))
+    ends = dict(
+        _pads(
+            target,
+            max(gap + 0.2, 0 if edge.reverse else tip),
+            barriers,
+            width,
+            height,
+            edge.end,
+            edge.end_at,
+        )
+    )
     if not starts or not ends:
         return None
     terminals = [_box(n, gap) for n in (source, target)]
@@ -191,7 +211,13 @@ def _path(page, edge, nodes, panels, fixed, canvas, gap, divisions, *, separate=
     if not path:
         return None
     start, end = starts[path[0]][0], ends[path[-1]][0]
-    points = _compact([routing._site(source, start), *path, routing._site(target, end)])
+    points = _compact(
+        [
+            routing._site(source, start, edge.start_at),
+            *path,
+            routing._site(target, end, edge.end_at),
+        ]
+    )
     if len(points) > 34 or any(routing.hits(points, n) for n in (source, target, *objects)):
         return None
     return edge.model_copy(

@@ -10,7 +10,7 @@ from defusedxml.ElementTree import fromstring
 from . import FONT
 from .assets import raster
 from .file_audit import arrow_info, elbow
-from .model import SITES, endpoints, ports
+from .model import endpoints, ports, site_ratio
 from .routing import route
 
 SCALE = 4 / 3
@@ -188,6 +188,8 @@ def render(scene, path, folder):
         layers = {c.get("id"): c for c in root}
         for e in p.edges:
             a, b = ports(nodes[e.source], nodes[e.target], e)
+            sx, sy = site_ratio(a, e.start_at)
+            tx, ty = site_ratio(b, e.end_at)
             st = style(
                 edgeStyle="orthogonalEdgeStyle" if e.bend else "none",
                 rounded=0,
@@ -201,10 +203,10 @@ def render(scene, path, folder):
                 exitPerimeter=0,
                 entryPerimeter=0,
                 endFill=1,
-                exitX=SITES[a][0],
-                exitY=SITES[a][1],
-                entryX=SITES[b][0],
-                entryY=SITES[b][1],
+                exitX=sx,
+                exitY=sy,
+                entryX=tx,
+                entryY=ty,
                 fontFamily=FONT,
             )
             edge = ET.SubElement(

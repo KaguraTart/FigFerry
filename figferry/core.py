@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Literal, get_args
 
 from . import FONT, diagrams, equations, file_audit, slides
-from .model import Edit, Scene
+from .model import Edit, Scene, endpoints
+from .routing import route
 
 
 def digest(path):
@@ -129,11 +130,17 @@ def verify(scene, data):
                 n.text
             ) != items[n.id].get("equations", []):
                 raise ValueError(f"Equation failed readback: {n.id}")
+        nodes = endpoints(p)
         for e in p.edges:
             if e.id not in items or any(
                 items[e.id].get(k) != getattr(e, k) for k in ("source", "target")
             ):
                 raise ValueError(f"Invalid connection: {e.id}")
+            if e.start_at is not None or e.end_at is not None:
+                path = items[e.id].get("route", [])
+                expected = route(p, e, nodes)
+                if not path or any(math.dist(path[i], expected[i]) > 0.01 for i in (0, -1)):
+                    raise ValueError(f"Connector port changed on readback: {e.id}")
             if e.waypoints:
                 saved = items[e.id].get("route", [])[1:-1]
                 if len(saved) != len(e.waypoints) or any(
