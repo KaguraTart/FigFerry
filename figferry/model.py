@@ -20,7 +20,17 @@ class Spec(BaseModel):
 class Node(Spec):
     id: Id
     kind: Literal[
-        "rect", "round", "ellipse", "diamond", "text", "table", "bar", "image", "path", "triangle"
+        "rect",
+        "round",
+        "ellipse",
+        "diamond",
+        "text",
+        "table",
+        "bar",
+        "image",
+        "path",
+        "triangle",
+        "junction",
     ] = "round"
     x: float
     y: float
@@ -49,6 +59,10 @@ class Node(Spec):
 
     @model_validator(mode="after")
     def valid(self):
+        if self.kind == "junction" and (
+            self.text or self.group or self.rotation or self.w > 0.05 or self.h > 0.05
+        ):
+            raise ValueError("Use page.junctions for small standalone branch points")
         if self.radius is not None and self.kind != "round":
             raise ValueError("Radius is a fraction of the shorter rounded rectangle side")
         if self.kind == "path":
@@ -134,6 +148,33 @@ def endpoints(page):
 Box = tuple[float, float, Length, Length]
 
 
+class Solid(Spec):
+    """Projection of a front rectangle with a signed offset in slide points."""
+
+    id: Id
+    kind: Literal["prism", "stack"] = "prism"
+    front: Box
+    offset: tuple[float, float]
+    layers: int = Field(3, ge=2, le=32)
+    fill: Color = "#DAE8F7"
+    cap_fill: Color | None = None
+    side_fill: Color | None = None
+    stroke: Color | None = "#334155"
+    line_width: float = Field(1, gt=0, le=50)
+    text: str = ""
+    size: float = Field(16, gt=0, le=400)
+    color: Color = "#102D42"
+    bold: bool = False
+
+    @model_validator(mode="after")
+    def check(self):
+        if len(self.id) > 84 or max(map(abs, self.offset)) < 0.01:
+            raise ValueError("Use a group ID of at most 84 characters and a nonzero offset")
+        if self.kind == "prism" and min(map(abs, self.offset)) < 0.01:
+            raise ValueError("A prism needs two visible projected sides")
+        return self
+
+
 class Region(Spec):
     id: Id
     bounds: Box
@@ -146,6 +187,7 @@ class Design(Spec):
     regions: list[Region] = Field(min_length=1, max_length=100)
     texts: dict[Id, str] = Field(default_factory=dict)
     arrows: dict[Id, tuple[Id, Id]] = Field(default_factory=dict)
+    links: dict[Id, tuple[Id, Id]] = Field(default_factory=dict)
     bounds: dict[Id, Box] = Field(default_factory=dict)
     rasters: dict[Id, Annotated[str, Field(min_length=8)]] = Field(default_factory=dict)
 
@@ -155,6 +197,8 @@ class Design(Spec):
             raise ValueError("Use distinct region names")
         if any(a == b for a, b in self.arrows.values()):
             raise ValueError("Expected arrows require different endpoints")
+        if self.links.keys() & self.arrows.keys() or any(a == b for a, b in self.links.values()):
+            raise ValueError("Keep undirected links distinct from arrows and bind both ends")
         return self
 
     def check_against(self, original: Design, page_id: str):
@@ -162,7 +206,7 @@ class Design(Spec):
         changes = []
         if self.reference != original.reference:
             changes.append("reference")
-        for field in ("regions", "texts", "arrows", "rasters", "bounds"):
+        for field in ("regions", "texts", "arrows", "links", "rasters", "bounds"):
             before, after = getattr(original, field), getattr(self, field)
             if field == "regions":
                 before = {r.id: r.bounds for r in before}
@@ -179,12 +223,23 @@ class Design(Spec):
 
 class Page(Spec):
     id: Id
-    nodes: list[Node] = Field(min_length=1, max_length=5000)
+    nodes: list[Node] = Field(default_factory=list, max_length=5000)
+    solids: list[Solid] = Field(default_factory=list, max_length=1600)
+    junctions: dict[Id, tuple[float, float]] = Field(default_factory=dict, max_length=3000)
     edges: list[Edge] = Field(default_factory=list, max_length=10000)
     review: Design | None = None
 
     @model_validator(mode="after")
     def valid(self):
+        if self.solids or self.junctions:
+            from .projection import expand
+
+            self.nodes = expand(self)
+            # A serialised correction must not expand the same parts a second time.
+            self.solids = []
+            self.junctions = {}
+        if not 1 <= len(self.nodes) <= 5000:
+            raise ValueError("A page needs from 1 to 5000 expanded nodes")
         names = Counter(s.id for s in self.nodes + self.edges)
         groups = {n.group for n in self.nodes if n.group}
         if max(names.values()) > 1 or groups.intersection(names):

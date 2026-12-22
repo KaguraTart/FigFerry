@@ -4,7 +4,7 @@ import hashlib
 import tempfile
 from pathlib import Path
 
-from . import channels, comparison, core, layout, registration, review, routing
+from . import channels, comparison, core, layout, projection, registration, review, routing
 from .model import Scene, endpoints
 
 MAX_REPAIRS = 3
@@ -53,8 +53,8 @@ def _fix_page(page, findings, canvas, rejected):
                 changed.append((code, n.id))
         elif code == "bounds_mismatch":
             n = by_id[keys[0]]
-            n.x, n.y, n.w, n.h = plan.bounds[n.id]
-            changed.append((code, n.id))
+            if projection.restore_bounds(page, n, plan.bounds[n.id], canvas):
+                changed.append((code, n.id))
     for n in page.nodes:
         if fixed := layout.fit(n):
             n.size = fixed.size

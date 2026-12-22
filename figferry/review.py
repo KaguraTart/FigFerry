@@ -95,6 +95,16 @@ def semantics(page):
                 "Separate editable elements and declare the remaining atomic crop.",
                 "Only one irreducible field remains in the image.",
             )
+    for key, expected in plan.links.items():
+        e = edges.get(key)
+        if not e or e.arrow or {e.source, e.target} != set(expected):
+            yield finding(
+                "wrong_branch_link",
+                [key],
+                f"Expected a plain link between {expected}",
+                "Restore both terminals without an arrowhead.",
+                "Shared trunk is connected.",
+            )
     for key, expected in plan.arrows.items():
         e = edges.get(key)
         if e is None:
@@ -115,6 +125,19 @@ def semantics(page):
                 "Source and target match the reference in order.",
             )
     for key, e in edges.items():
+        if (
+            plan.reference
+            and not e.arrow
+            and key not in plan.links
+            and any(k in nodes and nodes[k].kind == "junction" for k in (e.source, e.target))
+        ):
+            yield finding(
+                "unchecked_branch_link",
+                [key],
+                "Unverified junction segment",
+                "Record the source segment in review.links.",
+                "The branch trunk has two verified terminals.",
+            )
         if plan.reference and e.arrow and key not in plan.arrows:
             yield finding(
                 "unchecked_arrow",
@@ -126,6 +149,20 @@ def semantics(page):
 
 
 def connections(page, nodes, routes):
+    neighbours = {}
+    for e in page.edges:
+        for key, other in ((e.source, e.target), (e.target, e.source)):
+            if nodes[key].kind == "junction":
+                neighbours.setdefault(key, set()).add(other)
+    for n in page.nodes:
+        if n.kind == "junction" and len(neighbours.get(n.id, ())) < 3:
+            yield finding(
+                "incomplete_branch",
+                [n.id],
+                "Fewer than three distinct neighbours",
+                "Restore missing branches or use a waypoint for a bend.",
+                "Each junction has at least three neighbours.",
+            )
     # Limit pair work on very dense diagrams. A partial audit can never authorize publication.
     work = 0
     seen = []
@@ -216,7 +253,12 @@ def score(ids, issues, shapes, lines, expected, match):
     bad_shapes, bad_edges = set(), set()
     for item in relevant:
         code = item["code"]
-        if code.startswith("connector_") or code in ("wrong_direction", "wrong_endpoints"):
+        if code.startswith("connector_") or code in (
+            "wrong_direction",
+            "wrong_endpoints",
+            "wrong_branch_link",
+            "unchecked_branch_link",
+        ):
             bad_edges.update(item["objects"])
         elif code.startswith("repeated_series_") or code in (
             "text_collision",
@@ -370,9 +412,10 @@ def review_page(page, canvas, readback=(), original=None, rendered=None, region=
     if plan:
         # Without a source position a missing object could belong to any region.
         unlocated = (plan.texts.keys() | plan.rasters.keys()) - shapes.keys() - boxes.keys()
+        expected_edges = {**plan.arrows, **plan.links}
         unlocated.update(
             key
-            for key, (a, b) in plan.arrows.items()
+            for key, (a, b) in expected_edges.items()
             if key not in routes and a not in nodes and b not in nodes
         )
         for r in plan.regions:
@@ -381,7 +424,7 @@ def review_page(page, canvas, readback=(), original=None, rendered=None, region=
             keys = {key for key, n in nodes.items() if inside(r.bounds, n)}
             keys.update(unlocated)
             keys.update(e.id for e in page.edges if e.source in keys or e.target in keys)
-            keys.update(k for k, (a, b) in plan.arrows.items() if a in keys or b in keys)
+            keys.update(k for k, (a, b) in expected_edges.items() if a in keys or b in keys)
             for key, (x, y, w, h) in boxes.items():
                 a, b, c, d = r.bounds
                 if a <= x + w / 2 <= a + c and b <= y + h / 2 <= b + d:
@@ -390,14 +433,23 @@ def review_page(page, canvas, readback=(), original=None, rendered=None, region=
     if region and not regions:
         raise ValueError("Select an existing review region")
     whole = None
+    diagnostic_reference = None
     if not region and all(r["passed"] for r in regions):
         whole = assess(
             set(nodes) | set(routes) | {k for i in issues for k in i["objects"]}, (0, 0, *canvas)
         )
+    elif (
+        not region
+        and original is not None
+        and all(comparison.same_aspect(im, canvas) for im in (original, rendered))
+    ):
+        # A visual comparison can help localize a failure, but cannot approve a draft.
+        diagnostic_reference = comparison.similarity(original, rendered, (0, 0, *canvas), canvas)
     return {
         "page": page.id,
         "regions": regions,
         "whole": whole,
+        "diagnostic_reference": diagnostic_reference,
         "findings": issues,
         "passed": regions[0]["passed"] if region else bool(whole and whole["passed"]),
     }

@@ -92,7 +92,8 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
             "Use PowerPoint PPTX unless configured or explicitly asked for draw.io or WPS (PPTX). "
             "Keep scenes, previews and working files out of the output folder. "
             "For live drawing send scene directly to powerpoint_insert and do not create a file. "
-            "Measure source coordinates with measure_figure. For PPTX, place verified formulas "
+            "Use measure_figure for coordinates and trace_figure for shared branches and projected solids. "
+            "For PPTX, place verified formulas "
             "as inline $LaTeX$ in shape text for native Office Math. Keep prose outside the delimiters. "
             "For reconstruction, call design_figure, set scene.intent=recreate and transcribe "
             "each page.review (reference, regions, texts, arrows, "
@@ -180,6 +181,16 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
 
         safe(reference)
         return measure(root, reference, width=width, crop=crop, ocr=ocr)
+
+    @mcp.tool()
+    def trace_figure(
+        reference: str, width: float | None = None, crop: list[int] | None = None
+    ) -> dict[str, Any]:
+        """Trace candidate junctions, nonconnecting crossings, arrow tips, stacked layers and projected solids. Crops use original pixels. All output positions are global slide points. Check before binding."""
+        from .measure import measure
+
+        safe(reference)
+        return measure(root, reference, width=width, crop=crop, ocr="none", trace=True)
 
     @mcp.tool()
     def design_figure(

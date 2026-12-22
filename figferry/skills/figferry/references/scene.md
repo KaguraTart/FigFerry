@@ -28,6 +28,10 @@ For a complex return path, set `waypoints` to the ordered list of absolute inter
 
 A shape accepts opacity between zero and one for its fill and rotation in degrees. For native tables, header_color controls the header lettering and grid_color sets the cell borders.
 
+For a shared fork, set `junctions` on the page to e.g. `{"fork":[240,125]}`. Connect at least three distinct neighbours to that ID. The trunk can use `{"id":"feed","source":"block","target":"fork","arrow":false}`. Keep `"links":{"feed":["block","fork"]}` in the review. Use separate directed edges for each downstream arrow and record them in `review.arrows`. A bend or a crossing without a junction does not need an ID.
+
+Set page `solids` to e.g. `[{"id":"block","front":[80,90,60,70],"offset":[9,-6],"text":"A"}]`. Each front uses absolute x, y, width and height. Signed offsets point from front to back. A prism has a cap and a side with optional `cap_fill` and `side_fill`. For offset sheets use `"kind":"stack","layers":3`. The layer count includes the front. Connect to `block` and record the face label and its box under `block.front`. Expanded native parts share the group ID. Corrections return these parts in `nodes`, so keep them and do not add the same shorthand again.
+
 Use a path node for a decorative polyline or polygon. Set points to [x, y] pairs in the local unit square. A fill closes the path. Stroke-only paths stay open. Use dashed for a dashed outline. Use native edges for logical connections that should follow a node. A round node accepts radius between 0 and 0.5 as a fraction of its shorter side.
 
 A table uses cells, a rectangular array of string rows with a header. A bar chart uses values, a map from category to nonnegative numeric value. draw.io receives editable grouped shapes. Use image only for an individual workspace-relative PNG/JPEG crop with a reason. All input is local.

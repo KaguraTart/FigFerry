@@ -22,6 +22,7 @@ from .model import SITES, endpoints, ports
 from .routing import route
 
 KINDS = {
+    "junction": MSO_SHAPE.RECTANGLE,
     "triangle": MSO_SHAPE.ISOSCELES_TRIANGLE,
     "rect": MSO_SHAPE.RECTANGLE,
     "path": MSO_SHAPE.RECTANGLE,

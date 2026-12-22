@@ -24,6 +24,12 @@ def main():
     p.add_argument("--crop", type=json.loads, help="Source pixel [x,y,width,height]")
     p.add_argument("--ocr", choices=("auto", "vision", "tesseract", "none"), default="auto")
     p = sub.add_parser(
+        "trace", help="Find shared branches, crossing strokes, projected blocks and stacks"
+    )
+    p.add_argument("reference", type=Path)
+    p.add_argument("--width", type=float)
+    p.add_argument("--crop", type=json.loads, help="Source pixel [x,y,width,height]")
+    p = sub.add_parser(
         "design", help="Measure the source image and convert named pixel regions to points"
     )
     p.add_argument("reference", type=Path)
@@ -154,7 +160,7 @@ def main():
 
 def execute(args):
     task = args.action
-    if task == "measure":
+    if task in ("measure", "trace"):
         from .measure import measure
 
         return measure(
@@ -162,7 +168,8 @@ def execute(args):
             args.reference.name,
             width=args.width,
             crop=args.crop,
-            ocr=args.ocr,
+            ocr=getattr(args, "ocr", "none"),
+            trace=task == "trace",
         )
     if task == "design":
         return comparison.design(

@@ -37,6 +37,8 @@ Use FigFerry to recreate this image. [Attach the image]
 ```text
 Use FigFerry to recreate the attached image at its original aspect ratio.
 Use measure_figure to locate frames, labels and lines, then design_figure to record the source.
+For branches and 3D blocks use trace_figure. Zoom in to distinguish crossings from joins.
+Bind the shared trunk and each branch to the junction. Group the faces and keep each layer editable.
 Extract each variable and formula as native PowerPoint math. Verify superscripts and subscripts.
 Use audit_figure and compare each preview to the source. Use correct_figure and recheck
 any region that fails. Once all regions pass, check the full page again.
@@ -106,6 +108,8 @@ Use FigFerry to create a horizontal flow for WPS Presentation.
 Show Sample → Check quality → Summarize → Archive in four evenly spaced nodes.
 Use Microsoft YaHei. Deliver one editable file named Sampling.pptx.
 ```
+
+Run `figferry trace source.png` locally to find orthogonal branches, arrow tips, projected blocks and stacks. Check these candidates against the original. Use `junctions` for shared points and `solids` for editable groups. Inspect diagonal and curved connections separately. [See the input format](figferry/skills/figferry/references/scene.md)
 
 ## 03 Reconstruction example
 

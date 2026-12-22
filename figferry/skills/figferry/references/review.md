@@ -42,6 +42,10 @@
 
 ## Scoring and evidence
 
+Where the two terminals line up with known sites, a path may contain an `edge` ready to check against the source. Its endpoint IDs refer to `topology.nodes`, `topology.junctions` or a solid group. Verify each candidate independently, including arrow direction and omissions. IDs are local to each trace call. Reconcile IDs across crops before merging.
+
+Inspect `trace_figure` candidates against the source before freezing the inventory. Only confirmed forks belong in `junctions`. Check `topology.crossings` for lines that pass over each other. `tips` marks possible arrowheads at the first or last point of the path. Use smaller crops if `truncated` is true. Tracing focuses on horizontal and vertical strokes and projected rectangular faces. Check diagonal or curved wires manually. When a region fails, `whole` stays empty. A numerical `diagnostic_reference` is a comparison of the full render for troubleshooting only.
+
 For each source crop, keep the original page origin. `measure_figure` returns all boxes in slide points. Use `ink` and `font_size_hint` for lettering. Inspect the image for missed glyphs and scripts before freezing the independent text inventory. Long dashed runs often go beyond a region.
 
 Read `alignment` and `line_evidence` after a failed comparison. `source_gaps` locates long source strokes absent from the preview. `unsupported_legs` gives connector IDs and rendered segments with little source support. Check whether each stroke belongs to a frame or a connector. Follow the arrowheads when revising waypoints. These hints never change the score. After correcting a region, check its neighbors and any cross-region routes.
@@ -64,6 +68,7 @@ A source image triggers local rendering with LibreOffice for PPTX/WPS or draw.io
 When an agent cannot discover MCP tools, use these commands in a temporary directory. Start with the supplied image and prepare `draft.json` using the structure above. Keep the full reference and design inventory throughout. Redirect a correction report only in scratch space, then use its `scene` field as the next draft. Exit code 2 indicates unresolved review findings. The final command publishes one file only after all checks pass.
 
 ```sh
+figferry trace source.png --width 600
 figferry design source.png --width 600 --regions '{"input":[0,0,600,480],"output":[600,0,600,480]}'
 figferry audit draft.json --region input --preview check-input.png
 figferry audit draft.json --region output

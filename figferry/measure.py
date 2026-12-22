@@ -310,7 +310,7 @@ def _type_size(text, ink, is_formula):
     return round(0.7 * from_width + 0.3 * from_height, 2)
 
 
-def measure(root, name, *, width=None, crop=None, ocr="auto"):
+def measure(root, name, *, width=None, crop=None, ocr="auto", trace=False):
     """Crop in source pixels. Return every position in global slide coordinates."""
     import cv2 as cv
     import numpy as np
@@ -346,6 +346,17 @@ def measure(root, name, *, width=None, crop=None, ocr="auto"):
         return [round((v + d) * factor, 3) for v, d in zip(coords, offset)]
 
     frames = list(_frames(rgb, gray, mask, unit))
+    if trace:
+        from .topology import trace as trace_image
+
+        return {
+            "pixels": list(image.size),
+            "width": image.width * factor,
+            "height": image.height * factor,
+            "pixels_to_points": factor,
+            "crop_pixels": [x, y, w, h],
+            **trace_image(rgb, mask, frames, unit, scale, factor),
+        }
     for f in frames:
         f["box"] = scale(f["box"])
     lines = list(_segments(mask, rgb, unit))
