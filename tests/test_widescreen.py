@@ -236,4 +236,4 @@ const snapshot=async(ctx,f)=>({page:f.slide.id,revision:f.slide.id});
   await assert.rejects(execute({...cmd,action:"edit"}));
 })().catch(e=>{console.error(e);process.exitCode=1});
 """
-    subprocess.run(["node", "-"], input=body + probe, text=True, check=True)
+    subprocess.run(["node", "-"], input=body + probe, text=True, encoding="utf-8", check=True)

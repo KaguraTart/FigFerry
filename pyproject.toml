@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "figferry"
-version = "0.1.0a13"
+version = "0.1.0b1"
 description = "Editable research figures for PowerPoint and draw.io via MCP"
 readme = "README.md"
 license = "MIT"

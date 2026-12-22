@@ -1,6 +1,6 @@
 """Native editable research figures for PowerPoint and draw.io."""
 
-__version__ = "0.1.0a13"
+__version__ = "0.1.0b1"
 FONT = "Microsoft YaHei"
 
 DRAWING_DEFAULTS = (
