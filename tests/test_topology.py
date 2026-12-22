@@ -273,8 +273,11 @@ def tree_image():
     return im
 
 
-def test_image_to_native_fork(tmp_path):
-    data = traced(tmp_path, tree_image())["topology"]
+@pytest.mark.parametrize("scale", [1, 2, 4])
+def test_image_to_native_fork(tmp_path, scale):
+    im = tree_image().resize((500 * scale, 270 * scale), Image.Resampling.LANCZOS)
+    data = traced(tmp_path, im, width=500)["topology"]
+    assert len(data["junctions"]) == 1
     page = Page(
         id="branch",
         nodes=data["nodes"],
@@ -290,6 +293,17 @@ def test_image_to_native_fork(tmp_path):
     path = tmp_path / "fork.pptx"
     core.create(scene, path)
     core.verify(scene, core.inspect(path))
+
+
+@pytest.mark.parametrize("dx,dy,layers", [(7, -5, 3), (15, -11, 0)])
+def test_projected_objects_in_large_jpeg(tmp_path, dx, dy, layers):
+    image = shape(dx, dy, layers, 1 if layers else 2)
+    image.resize((1320, 1040), Image.Resampling.LANCZOS).save(tmp_path / "scale.jpg", quality=82)
+    data = measure.measure(tmp_path, "scale.jpg", width=330, trace=True, ocr="none")
+    (candidate,) = data["solids"]
+    solid = candidate["solid"]
+    assert solid.get("layers", 0) == layers
+    assert solid["offset"] == pytest.approx((dx, dy), abs=0.6)
 
 
 def test_dashed_elbow_and_short_fork(tmp_path):

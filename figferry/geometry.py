@@ -63,13 +63,18 @@ def _parallel(mask, origin, lo, length, limit):
                 continue
             # A shaded side can connect its silhouette to the front stroke.
             if len(group) >= 3:
+                # A front contour may follow the inner edge of a thick line.
+                # Test that same edge on the back planes before the silhouette.
+                yield int(ix[group[0]]) - at
+                yield int(ix[group[1]]) - at
                 yield int(ix[group[-1]]) - at
-                yield int(ix[group[-2]]) - at
+                if len(group) > 3:
+                    yield int(ix[group[-2]]) - at
             else:
                 i = group[profile[group].argmax()]
                 yield int(ix[i]) - at
 
-    return list(side(origin[0], -1))[:6] + list(side(origin[1], 1))[:6]
+    return list(side(origin[0], -1))[:9] + list(side(origin[1], 1))[:9]
 
 
 def _side_score(mask, x, y, w, h, dx, dy):

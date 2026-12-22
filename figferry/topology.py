@@ -42,15 +42,26 @@ def _runs(ink, rgb, unit, family, rectangles):
             _, _, stats, _ = cv.connectedComponentsWithStats(opened, 8)
             rows = stats[1:] if size == length else stats[1:][stats[1:, 2] < length]
             order = np.argsort(-rows[:, 2], kind="stable")[: (1400 if size == length else 400)]
-            candidates.extend(rows[order].tolist())
-        for x, y, w, h, _ in candidates:
-            if h > max(4, unit * 0.35) or w < short:
+            for x, y, w, h, _ in rows[order].tolist():
+                if h > max(6, unit * 2.5):
+                    continue
+                # At high resolution the opening keeps part of the arrowhead or
+                # the junction dot. Estimate width from rows spanning the shaft.
+                if h > 3 and w > 2 * size:
+                    cover = (opened[y : y + h, x : x + w] > 0).sum(1)
+                    core = np.flatnonzero(cover >= w * 0.7)
+                    if len(core) and core[-1] - core[0] + 1 == len(core):
+                        y += int(core[0])
+                        h = len(core)
+                candidates.append((x, y, w, h))
+        for x, y, w, h in candidates:
+            if h > max(4, unit * 0.5) or w < short:
                 continue
             middle = y + (h - 1) / 2
             if any(
                 abs(middle - t) < max(1.7, h)
-                and x >= start - 3
-                and x + w - 1 <= end + 3
+                and x >= start - max(3, h)
+                and x + w - 1 <= end + max(3, h)
                 and w >= 0.5 * (end - start)
                 for t, start, end in rectangles[vertical]
             ):
@@ -112,9 +123,9 @@ def _arrow(mask, run, start, unit):
     step = 1 if start else -1
     y = round(run.axis)
     a = mask.T if run.vertical else mask
-    n = min(max(15, round(unit * 1.1)), round((run.hi - run.lo) * 0.65), 24)
-    r = max(4, round(n * 0.55))
-    if n < 5 or y - r < 0 or y + r >= a.shape[0]:
+    n = min(max(16, round(unit * 1.3), round(run.weight * 8)), round((run.hi - run.lo) * 0.65), 96)
+    r = min(max(4, round(n * 0.55)), y, a.shape[0] - y - 1)
+    if n < 5 or r < 3:
         return False
     xs = x + step * np.arange(n)
     columns = a[y - r : y + r + 1, xs] > 0
@@ -123,7 +134,11 @@ def _arrow(mask, run, start, unit):
     profile = np.minimum(upper, lower)
     limit = max(2, run.weight * 0.68)
     for k in range(2, n - 1):
-        if profile[k] < limit or profile[k] >= r or abs(int(upper[k]) - int(lower[k])) > 2:
+        if (
+            profile[k] < limit
+            or profile[k] >= r
+            or abs(int(upper[k]) - int(lower[k])) > max(2, run.weight)
+        ):
             continue
         if profile[k] - min(profile[:k]) < 1 or max(profile[k - 1], profile[k + 1]) < limit - 1:
             continue
@@ -134,7 +149,7 @@ def _arrow(mask, run, start, unit):
 
 def network(runs, mask, unit, transform):
     """Join endpoint contacts. Split interior crossings only when a dot supports it."""
-    tolerance = min(4, max(1.6, unit * 0.26))
+    tolerance = min(8, max(1.6, unit * 0.26))
     points = defaultdict(set)
     crossings = []
     contacts = []
