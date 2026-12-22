@@ -156,6 +156,7 @@ class Solid(Spec):
     front: Box
     offset: tuple[float, float]
     layers: int = Field(3, ge=2, le=32)
+    layer_fills: list[Color] | None = Field(None, min_length=1, max_length=31)
     fill: Color = "#DAE8F7"
     cap_fill: Color | None = None
     side_fill: Color | None = None
@@ -172,6 +173,10 @@ class Solid(Spec):
             raise ValueError("Use a group ID of at most 84 characters and a nonzero offset")
         if self.kind == "prism" and min(map(abs, self.offset)) < 0.01:
             raise ValueError("A prism needs two visible projected sides")
+        if self.layer_fills is not None and (
+            self.kind != "stack" or len(self.layer_fills) != self.layers - 1
+        ):
+            raise ValueError("Specify one fill per rear sheet, nearest to farthest")
         return self
 
 

@@ -134,6 +134,78 @@ def _sample(rgb, x, y):
     )
 
 
+def outline(mask, box, unit):
+    """Express detected ink bands as pixel-centred outlines with a physical stroke."""
+
+    x, y, w, h = box
+    radius = max(3, round(unit * 0.55))
+
+    def side(a, pos, start, span):
+        pad = max(1, span // 5)
+        lo, hi = max(0, pos - radius), min(a.shape[0], pos + radius + 1)
+        patch = a[lo:hi, start + pad : start + span - pad + 1]
+        profile = (patch > 0).mean(axis=1) > 0.52
+        i = pos - lo
+        if not profile[i]:
+            return None
+        first = last = i
+        while first and profile[first - 1]:
+            first -= 1
+        while last + 1 < len(profile) and profile[last + 1]:
+            last += 1
+        if last - first + 1 > radius + 1:
+            return None
+        return lo + first, lo + last + 1
+
+    bands = [
+        side(mask.T, x, y, h),
+        side(mask, y, x, w),
+        side(mask.T, x + w, y, h),
+        side(mask, y + h, x, w),
+    ]
+    widths = sorted(band[1] - band[0] for band in bands if band)
+    if len(widths) < 3:
+        return box, None
+    # An adjoining cap or side can contribute an extra strip of ink.
+    stroke = widths[1]
+    positions = []
+    for index, (band, v) in enumerate(zip(bands, (x, y, x + w, y + h))):
+        if band is None:
+            positions.append(v + 0.5)
+            continue
+        a, b = band
+        if b - a > stroke and index < 2:
+            positions.append(b - stroke / 2)
+        elif b - a > stroke:
+            positions.append(a + stroke / 2)
+        else:
+            positions.append((a + b) / 2)
+    u, v, r, b = positions
+    if min(r - u, b - v) <= 0:
+        return box, None
+    return [u, v, r - u, b - v], stroke
+
+
+def layer_colors(rgb, item, stroke):
+    """Sample the visible strip of each sheet along its wider exposed edge."""
+    import numpy as np
+
+    x, y, w, h = item["front"]
+    dx, dy = item["offset"]
+    if max(abs(dx), abs(dy)) <= stroke + 1:
+        return
+    for i in range(1, item["layers"]):
+        if abs(dx) >= abs(dy):
+            u = round(x + (w if dx > 0 else 0) + dx * (i - 0.5))
+            lo = y + dy * i + h // 4
+            samples = rgb[lo : lo + h // 2, u]
+        else:
+            v = round(y + (h if dy > 0 else 0) + dy * (i - 0.5))
+            lo = x + dx * i + w // 4
+            samples = rgb[v, lo : lo + w // 2]
+        yield _hex(np.median(samples, axis=0))
+
+
 def projected(rgb, mask, unit):
     """All geometric measurements here use crop-local pixels."""
     import numpy as np

@@ -42,7 +42,7 @@ def project(solid):
             y=y + dy * step,
             w=w,
             h=h,
-            fill=solid.fill,
+            fill=solid.layer_fills[step - 1] if step and solid.layer_fills else solid.fill,
             stroke=solid.stroke,
             line_width=solid.line_width,
             text=solid.text if not step else "",

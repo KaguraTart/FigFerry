@@ -256,6 +256,7 @@ def network(runs, mask, unit, transform):
                 "points": [xy(p) for p in chain],
                 "tips": tips,
                 "color": main.color,
+                "width_pixels": main.weight,
                 "dashed": main.dashed,
             }
             for label, p in (("start", a), ("end", end)):
@@ -271,8 +272,9 @@ def network(runs, mask, unit, transform):
     }
 
 
-def _bindings(graph, frames, solids, scale, step, unit):
+def _bindings(graph, frames, solids, scale, step, unit, outline_mask):
     """Suggest a native edge only for two unambiguous, spatially supported sites."""
+    from .geometry import outline
     from .model import SITES
 
     boxes = {}
@@ -283,8 +285,18 @@ def _bindings(graph, frames, solids, scale, step, unit):
         boxes[solid["id"]] = (x + min(dx, 0), y + min(dy, 0), w + abs(dx), h + abs(dy))
     groups = list(boxes.values())
     nodes = {}
+    outlines = set()
     for i, frame in enumerate(frames, 1):
-        x, y, w, h = scale(frame["box"])
+        box, stroke = (
+            outline(outline_mask, frame["box"], unit)
+            if frame["kind"] == "rect"
+            else (frame["box"], None)
+        )
+        x, y, w, h = scale(box)
+        signature = (x, y, w, h, frame["kind"])
+        if signature in outlines:
+            continue
+        outlines.add(signature)
         if any(
             a - step <= x and b - step <= y and x + w <= a + u + step and y + h <= b + v + step
             for a, b, u, v in groups
@@ -301,6 +313,8 @@ def _bindings(graph, frames, solids, scale, step, unit):
             **{k: frame[k] for k in ("fill", "stroke", "kind")},
         }
 
+        if stroke:
+            nodes[key]["line_width"] = min(50, stroke * step)
     sites = {name: [] for name in SITES}
     for key, (x, y, w, h) in boxes.items():
         for name, (u, v) in SITES.items():
@@ -342,6 +356,7 @@ def _bindings(graph, frames, solids, scale, step, unit):
             "reverse": path["tips"] == ["start"],
             "color": path["color"],
             "dashed": path["dashed"],
+            "width": path["width"],
         }
         if len(points) > 2:
             edge["waypoints"] = points[1:-1]
@@ -354,9 +369,10 @@ def trace(rgb, mask, frames, unit, scale, factor):
     import cv2 as cv
     import numpy as np
 
-    from .geometry import projected
+    from .geometry import layer_colors, outline, projected
 
     solids = list(projected(rgb, mask, unit))
+    outline_mask = mask
     panels = list(_panels(list(_segments(mask, rgb, unit)), unit))[:160]
     boundaries = {False: [], True: []}
     # Use a larger neighbourhood for solid dots and filled arrowheads.
@@ -404,15 +420,24 @@ def trace(rgb, mask, frames, unit, scale, factor):
             plane = ((band == hue) & tinted).astype("uint8") * 255
             runs.extend(_runs(plane, rgb, unit, int(hue) + 1, boundaries))
     runs.sort(key=lambda r: -(r.hi - r.lo))
-    graph = network(runs[:850], mask, unit, scale)
+    graph = network(runs[:850], mask, unit, lambda point: scale([v + 0.5 for v in point]))
+    for path in graph["paths"]:
+        path["width"] = min(50, path.pop("width_pixels") * factor)
     graph["truncated"] |= len(runs) > 850
     candidates = []
     for item, confidence in solids:
-        item["front"] = scale(item["front"])
+        box, stroke = outline(outline_mask, item["front"], unit)
+        if stroke:
+            item["line_width"] = min(50, stroke * factor)
+        if item["kind"] == "stack":
+            colors = list(layer_colors(rgb, item, stroke or 1))
+            if colors:
+                item["layer_fills"] = colors
+        item["front"] = scale(box)
         item["offset"] = [round(v * factor, 3) for v in item["offset"]]
         item["id"] = "solid" + str(len(candidates) + 1)
         candidates.append({"solid": item, "support": confidence})
-    _bindings(graph, frames, candidates, scale, factor, unit)
+    _bindings(graph, frames, candidates, scale, factor, unit, outline_mask)
     return {
         "solids": candidates,
         "topology": graph,

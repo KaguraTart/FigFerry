@@ -125,6 +125,25 @@ def test_thick_border_has_no_depth(tmp_path):
     assert not traced(tmp_path, im)["solids"]
 
 
+def test_stroke_centres_and_distinct_paper_colours(tmp_path):
+    data = traced(tmp_path, shape(-15, 11, k=2))
+    block = data["solids"][0]["solid"]
+    assert block["line_width"] == 2
+    assert block["front"] == [89, 71, 79, 83]
+    image = Image.new("RGB", (330, 260), "white")
+    draw = ImageDraw.Draw(image)
+    fills = ["#BADAFF", "#DAF8C9", "#FFF4DD"]
+    for i in (2, 1, 0):
+        x, y = 80 + i * 7, 90 - i * 5
+        draw.rectangle((x, y, x + 80, y + 84), fill=fills[i], outline="black")
+    sheets = traced(tmp_path, image)["solids"][0]["solid"]
+    assert sheets["layer_fills"] == fills[1:]
+    page = Page(id="p", solids=[sheets])
+    assert [n.fill for n in page.nodes] == fills[::-1]
+    with pytest.raises(ValueError, match="rear sheet"):
+        Page(id="p", solids=[{**sheets, "layer_fills": fills}])
+
+
 def assembly():
     return Scene.model_validate(
         {
