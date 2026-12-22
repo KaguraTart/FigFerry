@@ -13,7 +13,7 @@
 | Kimi Code | kimi | 按本机配置格式合并 mcpServers | 模板 |
 | Qoder | qoder | 按本机配置格式合并 mcpServers | 模板 |
 | MiniMax Code | minimax | 按本机配置格式合并 mcpServers | 模板 |
-| 豆包桌面版 | doubao | [本机 HTTP、鉴权和 stdio 备选](../README.md#豆包桌面版) | 双会话协议测试通过，桌面聊天待核验 |
+| 豆包桌面版 | doubao | [本机 HTTP、鉴权和 stdio 备选](../README.md#豆包桌面版) | 双会话协议测试通过，项目维护者已验证桌面端出图 |
 
 模板不会写入真实客户端配置。模板包含本机路径，换机器后请重新生成。DeepSeek Harness 的桌面与 Web 配置使用 dsh 目录。headless 可通过 `--patch` 加载 dsh-headless 目录中的独立客户端补丁。生成带实时工具的配置时加 `--powerpoint`。详细安装步骤见[本机 PowerPoint 加载项](powerpoint.md)。
 

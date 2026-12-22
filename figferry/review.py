@@ -353,7 +353,17 @@ def score(ids, issues, shapes, lines, expected, match, frames=None):
     }
 
 
-def review_page(page, canvas, readback=(), original=None, rendered=None, region=None, *, folder=None):
+def review_page(
+    page,
+    canvas,
+    readback=(),
+    original=None,
+    rendered=None,
+    region=None,
+    *,
+    folder=None,
+    preview_error=None,
+):
     plan = page.review
     boxes = plan.bounds if plan else {}
     nodes = endpoints(page)
@@ -365,13 +375,15 @@ def review_page(page, canvas, readback=(), original=None, rendered=None, region=
         for n in images:
             # Check decoded pixels, including renamed copies placed in tiny frames.
             if comparison.reference(folder, n.image) == original:
-                issues.append(finding(
-                    "whole_reference",
-                    [n.id],
-                    "The embedded image contains the entire reference.",
-                    "Rebuild labels, shapes, tables, charts and connectors as native objects.",
-                    "Crop only an irreducible photo or texture from the original.",
-                ))
+                issues.append(
+                    finding(
+                        "whole_reference",
+                        [n.id],
+                        "The embedded image contains the entire reference.",
+                        "Rebuild labels, shapes, tables, charts and connectors as native objects.",
+                        "Crop only an irreducible photo or texture from the original.",
+                    )
+                )
     if images and (
         tiled(images, canvas) or (plan and plan.reference and len(images) == len(shapes))
     ):
@@ -442,6 +454,17 @@ def review_page(page, canvas, readback=(), original=None, rendered=None, region=
                     "warning",
                 )
             )
+    if preview_error is not None:
+        issues.append(
+            finding(
+                "preview_unavailable",
+                [],
+                preview_error,
+                "Check the renderer before the next task.",
+                "Visual comparison available.",
+            )
+        )
+        original = None
     if original is not None:
         if rendered is None:
             raise ValueError("Source comparison requires a fresh render")
@@ -468,7 +491,7 @@ def review_page(page, canvas, readback=(), original=None, rendered=None, region=
                             "The rendered line follows the planned lane.",
                         )
                     )
-    elif plan and plan.reference:
+    elif plan and plan.reference and preview_error is None:
         raise ValueError("Missing reference image")
     if plan and not region:
         uncovered = [

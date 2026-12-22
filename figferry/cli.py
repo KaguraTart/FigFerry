@@ -102,6 +102,7 @@ def main():
         p = sub.add_parser(action)
         if action == "create":
             p.add_argument("scene", type=Path)
+            p.add_argument("--mode", choices=pipeline.REPAIR_LIMITS)
         else:
             p.add_argument("labels", nargs="+")
             p.add_argument("--vertical", action="store_true")
@@ -278,8 +279,11 @@ def execute(args):
                     args.source, args.output, [item], args.sha256 or core.digest(args.source)
                 )
             if task == "create":
+                scene = Scene.model_validate_json(args.scene.read_bytes())
+                if args.mode:
+                    scene.mode = args.mode
                 return core.create(
-                    Scene.model_validate_json(args.scene.read_bytes()),
+                    scene,
                     args.output,
                     args.format,
                     args.scene.parent,

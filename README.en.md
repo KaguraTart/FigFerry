@@ -39,7 +39,19 @@ Add a filename or specific changes only when needed.
 Use FigFerry to recreate this image. Translate the labels into English and save it as Reference.pptx.
 ```
 
-Incorrect text, reversed arrows and connectors running through labels block delivery. Each region and the whole figure must score at least 95% for geometry and connector clarity and 90% for visual correspondence. The [review guide](figferry/skills/figferry/references/review.md) includes the scoring rules and command examples.
+### Drawing modes and stop conditions
+
+**Standard** is the default. FigFerry renders an editable draft, verifies the native objects, then checks regions together and optimizes a separate candidate. It delivers one file or inserts one slide in live mode.
+
+| Mode | Maximum repairs | Example |
+|---|---:|---|
+| Fast `fast` | 1 round | Use FigFerry to recreate this image in fast mode. |
+| Standard `standard` | 2 rounds | Use FigFerry to recreate this image. |
+| Precision `precision` | 5 rounds | Use FigFerry to recreate this image in precision mode. |
+
+Repairs stop early when targets are met, no fix applies, or a candidate fails or shows no improvement. Targets are 95% each for geometry and connector clarity and 90% for reference similarity. If a target is missed or a preview is unavailable, FigFerry keeps the best valid file and reports `needs_review`. Check labels, arrow direction and lines crossing text. Missing source files, broken object bindings and whole-reference screenshots still block delivery.
+
+Set the optional scene field `mode` or run `figferry create draft.json --mode precision -o figure.pptx`. All regions share one budget. Separate diagnostic calls and the time the agent spends preparing a scene are outside this limit. [Scoring and stop reasons](figferry/skills/figferry/references/review.md).
 
 ### Recreate a diagram with equations
 

@@ -34,17 +34,20 @@ PPTX 的完整预览始终为 16∶9，按原图坐标记录分区。审查只�
 }
 ```
 
-## 做完一个区域就检查
+## 批量检查与停止
 
-检查局部图块的分支出口。若拐点贴着还原后的裁剪框，绘舟可把它转为边上的连接点，省去沿边折返的短线。已指定的端口比例保持不变。移动图块后重新核对分支、文字与间距。
+直接提交完整场景。标准模式默认修正至多 2 轮，快速 1 轮，精细 5 轮。整份场景共享上限。只在单独诊断时才用 `audit_figure` 或 `correct_figure`。后者返回的场景包含已使用轮数 `repair_rounds`，继续提交时保留该字段和 baseline。交付后检查 `pages[].findings`、`regions` 和 `whole`，局部未通过时全图评分可能为空。收到 `needs_review` 后报告问题，不重新提交。
 
-自动修正只在原图清单已核对独立端点且至少一条线为虚线或具有显式折点时尝试留出交叉间隙。放大检查穿越位置，核对原生连接线两端与箭头。若裁剪比测量外框更紧，核对内图位置、原有比例和外框端口。保留原始清单。
-
-用 `audit_figure` 传入场景和 `region`。局部检查时保留整页上下文。检查 `regions` 中相应区域的 `passed`、`errors`、`scores` 与 `failed_thresholds`。查找 `findings` 中对应的编号，按 `objects` 定位，阅读证据、建议和下次验收条件。用 `render_preview` 请求内联图片，把当前区域与原图同一区域放到相同尺度核对。检查文字、层级、遮挡、回路、裁剪边缘和科学含义。分区审查支持单页场景。
-
-使用 `correct_figure` 处理可确定的错误。它每轮重新绘制、回读和审查，优先保持绑定关系，最多自动修正三轮。使用结果中的 `scene` 更新草稿。无法自动修正时，针对剩余缺陷修改对象，扩大无法安全缩小的文本框，给交叉回路留独立通道，或拆分复合图片。修正后重新检查相邻区域和跨区箭头。不要重复提交相同的失败草稿。
-
-当全部区域完成，省略 `region` 调用 `audit_figure`，逐页检查 `whole.passed`。局部失败时 `whole` 为空。再次核对完整预览，再调用一次 `create_figure` 或 `powerpoint_insert`。实时插页后还要读 `live_review`，已插入但复核失败时检查当前页，避免重复插入。保持微软雅黑，只交付用户选定的一种格式。
+| stop_reason | 含义 / Meaning |
+|---|---|
+| targets_met | 达标 / Targets met |
+| budget_exhausted | 轮数用尽 / Repair budget spent |
+| no_changes | 无可执行修正 / No applicable change |
+| no_improvement | 保留上版 / No improvement |
+| invalid_candidate | 候选稿出错，保留上版 / Candidate failed |
+| preview_unavailable | 无法验证视觉效果 / Preview unavailable |
+| invalid_raster | 图片不符合裁剪要求 / Disallowed image |
+| audit_only | 只读诊断 / Diagnostic only |
 
 ## Scoring and evidence
 
@@ -62,29 +65,23 @@ Read `alignment` and `line_evidence` after a failed comparison. `source_gaps` lo
 
 For PowerPoint, keep math in `$...$` inside shape text. Verify the returned `equations` against the original before export. The temporary LibreOffice preview uses a local math renderer when required. Confirm final line breaks and math spacing in PowerPoint.
 
-Start with `design_figure`. Use source pixels for named regions and points for the scene. Set the root `intent` to `recreate`. Transcribe each page’s `review.texts`, directed `arrows` and landmark `bounds` from the original before drawing. Check each region with `audit_figure`, inspect the preview and call `correct_figure` when needed. Reuse its revised scene. Omit the region for a fresh whole-figure review. Use the same target format throughout.
+Start with `design_figure`. Use source pixels for named regions and points for the scene. Set the root `intent` to `recreate`. Transcribe each page’s `review.texts`, directed `arrows` and landmark `bounds` from the original before drawing. Submit the complete scene once to `create_figure` or `powerpoint_insert`. The engine checks regions together. The scene field `mode` selects fast (1), standard (2, default) or precision (5). Only use separate audits for diagnostics. Preserve `repair_rounds` and the baseline on returned scenes. Report remaining issues and stop on `needs_review`.
 
 | Check | Required evidence |
 | --- | --- |
 | Geometry ≥ 0.95 | Fraction of nodes clear of measured layout defects. When reference frames are provided, the mean intersection-over-union of those frames must also pass. |
 | Connector clarity ≥ 0.95 | Fraction of connectors free of routing or direction findings. Automatic elbows use estimated paths. Inspect the final render for host-specific routing. |
 | Reference ≥ 0.90 | Compare the same crop at two resolutions using 65% local contrast overlap and 35% RGB agreement. This is a visual heuristic. The agent must read the source, verify its meaning and review every fresh preview. |
-| Hard failures | Incorrect or missing text, wrong arrows, obstructed labels and other hard errors block publication regardless of averages. A failed region prevents whole-page approval. |
+| Delivery | Wrong text, arrow direction and collisions require review even when scores are high. Invalid native files and disallowed screenshots block delivery. |
 
-A source image triggers local rendering with LibreOffice for PPTX/WPS or draw.io Desktop for draw.io. If rendering fails, fix the renderer and repeat. `structure_only` reports structural checks without a source comparison. Never use it to claim a successful reconstruction.
+If rendering fails, inspect the delivered file manually. A structural check cannot certify visual similarity.
 
 ## Command line
 
-When an agent cannot discover MCP tools, use these commands in a temporary directory. Start with the supplied image and prepare `draft.json` using the structure above. Keep the full reference and design inventory throughout. Redirect a correction report only in scratch space, then use its `scene` field as the next draft. Exit code 2 indicates unresolved review findings. The final command publishes one file only after all checks pass.
+Prepare a single complete scene in scratch space. Submit it directly. Diagnostic commands can return exit code 2 for unresolved findings. A successful delivery with findings returns zero.
 
 ```sh
-figferry trace source.png --width 600
-figferry design source.png --width 600 --regions '{"input":[0,0,600,480],"output":[600,0,600,480]}'
-figferry audit draft.json --region input --preview check-input.png
-figferry audit draft.json --region output
-figferry correct draft.json
-figferry audit draft.json
-figferry create draft.json -o figure.pptx
+figferry create draft.json --mode standard -o figure.pptx
 ```
 
 Run `figferry doctor` for CLI diagnostics. CLI writes acquire and release their own lease. Use a fresh temporary `--preview` path each time, including for failed audits. View the PNG before continuing and keep it out of the delivery directory.

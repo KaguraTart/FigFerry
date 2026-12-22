@@ -99,8 +99,10 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
             "as inline $LaTeX$ in shape text for native Office Math. Keep prose outside the delimiters. "
             "For reconstruction, call design_figure, set scene.intent=recreate and transcribe "
             "each page.review (reference, regions, texts, arrows, "
-            "bounds) from the original before drawing. Use audit_figure per region, correct_figure "
-            "on failure, then review the fresh preview and whole page. A structure-only check "
+            "bounds) from the original before drawing. Submit one complete scene directly to create_figure "
+            "or powerpoint_insert. They batch all regions and stop automatically. Do not loop on audits. "
+            "scene.mode defaults to standard (2 rounds), fast allows 1 and precision allows 5. "
+            "Report needs_review findings without resubmission. A structure-only check "
             "does not establish fidelity. Never remove the plan to bypass a failed check. "
             "Only take over when explicitly requested. Release control at the end. "
             "File output does not control an open window."
@@ -151,7 +153,12 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
             "drawing_defaults": DRAWING_DEFAULTS,
             "pptx_template": widescreen.template(),
             "single_output": True,
-            "review": {"limits": review.LIMITS, "max_repairs": pipeline.MAX_REPAIRS},
+            "review": {
+                "limits": review.LIMITS,
+                "max_repairs": pipeline.MAX_REPAIRS,
+                "modes": pipeline.REPAIR_LIMITS,
+                "default_mode": "standard",
+            },
             "file_formats": ["pptx", "drawio"],
             "impress_configured": bool(pipe),
             "powerpoint_enabled": powerpoint,
@@ -208,7 +215,7 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
     def audit_figure(
         scene: dict[str, Any], region: str | None = None, format: core.Target | None = None
     ) -> dict[str, Any]:
-        """Review native draft without delivery. Use page.review from the original. Check each region by ID, then omit region for all regions and the whole figure. Reports IDs, evidence, fixes and scores."""
+        """Review native draft without delivery. Use page.review from the original. Optional diagnostics only. Omit region to batch all regions. Reports IDs, evidence, fixes and scores."""
         return pipeline.check(
             Scene.model_validate(scene), root, format or default_format, region=region
         )
@@ -227,7 +234,7 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
         formats: Annotated[list[core.Target], Field(min_length=1, max_length=1)] | None = None,
         format: core.Target | None = None,
     ) -> dict[str, Any]:
-        """Create one editable file after review. For replication include page.review with source image, regions, exact texts and arrow pairs. Failed review publishes nothing. Omit format for PowerPoint by default."""
+        """Create one editable file after review. For replication include page.review with source image, regions, exact texts and arrow pairs. Set scene.mode to fast, standard (default) or precision. Delivery is terminal even with needs_review. Omit format for PowerPoint by default."""
         if formats is not None and format is not None:
             raise ValueError("Pass just one format")
         data = Scene.model_validate(scene)

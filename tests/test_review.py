@@ -84,10 +84,10 @@ def test_reference_and_geometry_thresholds(tmp_path, monkeypatch):
     monkeypatch.setattr(comparison, "similarity", lambda *a: 0.90)
     assert pipeline.check(scene, tmp_path)["passed"]
     monkeypatch.setattr(comparison, "similarity", lambda a, b, box, c: 0.89 if box[2] == 960 else 1)
-    with pytest.raises(pipeline.ReviewBlocked) as err:
-        core.create(scene, tmp_path / "fail", folder=tmp_path)
-    assert err.value.report["pages"][0]["whole"]["failed_thresholds"] == ["reference"]
-    assert not (tmp_path / "fail.pptx").exists()
+    output = core.create(scene, tmp_path / "fail", folder=tmp_path)["outputs"][0]
+    assert output["review"]["pages"][0]["whole"]["failed_thresholds"] == ["reference"]
+    assert output["review"]["status"] == "needs_review"
+    assert (tmp_path / "fail.pptx").exists()
     assert review.LIMITS == {"geometry": 0.95, "connectors": 0.95, "reference": 0.90}
 
 
@@ -144,23 +144,24 @@ def test_no_preview_never_certifies_source(tmp_path, monkeypatch):
         raise RuntimeError("Renderer unavailable")
 
     monkeypatch.setattr(preview, "preview", unavailable)
-    with pytest.raises(RuntimeError, match="Renderer unavailable"):
-        core.create(scene, tmp_path / "bad", folder=tmp_path)
-    assert list(tmp_path.iterdir()) == [tmp_path / "source.png"]
+    result = core.create(scene, tmp_path / "bad", folder=tmp_path)["outputs"][0]["review"]
+    assert not result["passed"] and result["stop_reason"] == "preview_unavailable"
+    assert (tmp_path / "bad.pptx").exists()
     scene.pages[0].review.reference = None
     report = pipeline.check(scene, tmp_path)
     assert not calls and report["status"] == "structure_only"
     assert report["pages"][0]["whole"]["scores"]["reference"] is None
 
 
-def test_no_delivery_for_unresolved_draft(tmp_path):
+def test_deliver_with_findings_for_unresolved_draft(tmp_path):
     s = draft()
     s.pages[0].review.arrows["edge1"] = ("step3", "step2")
-    with pytest.raises(pipeline.ReviewBlocked, match="wrong_endpoints"):
-        core.create(s, tmp_path / "bad")
-    with pytest.raises(pipeline.ReviewBlocked):
-        client.payload("insert", "selected", "rev", scene=s, folder=tmp_path)
-    assert not list(tmp_path.iterdir())
+    result = core.create(s, tmp_path / "bad")["outputs"][0]["review"]
+    assert "wrong_endpoints" in codes(result)
+    proof = {}
+    client.payload("insert", "selected", "rev", scene=s, folder=tmp_path, review_result=proof)
+    assert proof["complete"] and proof["status"] == "needs_review" and not proof["retry"]
+    assert list(tmp_path.iterdir()) == [tmp_path / "bad.pptx"]
 
 
 def test_auto_detour_preserves_native_arrow(tmp_path):
@@ -271,7 +272,7 @@ def test_failed_correction_rolls_back_previously_accepted_region(tmp_path, monke
     monkeypatch.setattr(pipeline, "_fix_page", damaging_fix)
     r = pipeline.check(scene, tmp_path, repair=True)
     assert r["repairs"][-1]["rolled_back"] and not r["passed"]
-    assert Scene.model_validate(r["scene"]) == scene
+    assert Scene.model_validate(r["scene"]) == scene.model_copy(update={"repair_rounds": 1})
 
 
 def test_recreation_keeps_independent_inventory_between_turns(tmp_path, monkeypatch):
@@ -335,6 +336,9 @@ def test_tiled_source_blocked_even_with_exact_pixels(tmp_path, monkeypatch):
         )
         page.review.rasters[key] = "Claimed individual sample"
     assert "raster_page" in codes(pipeline.check(scene, tmp_path))
+    with pytest.raises(pipeline.ReviewBlocked):
+        core.create(scene, tmp_path / "forbidden", folder=tmp_path)
+    assert not (tmp_path / "forbidden.pptx").exists()
     assert review.tiled(page.nodes, (960, 540))
     page.nodes[0].x = 480
     assert not review.tiled(page.nodes, (960, 540))
@@ -368,7 +372,9 @@ def test_background_defaults_and_disguised_reference(tmp_path):
     try:
         server = build(tmp_path, ctrl)
         assert DRAWING_DEFAULTS in server.instructions
-        assert asyncio.run(server.call_tool("status", {}))[1]["drawing_defaults"] == DRAWING_DEFAULTS
+        assert (
+            asyncio.run(server.call_tool("status", {}))[1]["drawing_defaults"] == DRAWING_DEFAULTS
+        )
     finally:
         ctrl.close()
     source = Image.new("RGB", (960, 540), "white")
@@ -379,13 +385,107 @@ def test_background_defaults_and_disguised_reference(tmp_path):
     page = draft().pages[0]
     page.review.reference = "ref.png"
     page.review.rasters["photo"] = "Microscopy texture"
-    page.nodes.append(Node(id="photo", kind="image", image="copy.png", x=10, y=10,
-                           w=60, h=60, reason="Microscopy texture"))
+    page.nodes.append(
+        Node(
+            id="photo",
+            kind="image",
+            image="copy.png",
+            x=10,
+            y=10,
+            w=60,
+            h=60,
+            reason="Microscopy texture",
+        )
+    )
 
     def blocked():
-        result = review.review_page(page, source.size, original=source, rendered=source, folder=tmp_path)
+        result = review.review_page(
+            page, source.size, original=source, rendered=source, folder=tmp_path
+        )
         return any(i["code"] == "whole_reference" for i in result["findings"])
 
     assert blocked()
     source.crop((0, 0, 60, 60)).save(tmp_path / "copy.png")
     assert not blocked()
+
+
+@pytest.mark.parametrize("mode, rounds", [("fast", 1), ("standard", 2), ("precision", 5)])
+def test_budget_shared_by_correction_and_delivery(tmp_path, monkeypatch, mode, rounds):
+    scene = flow(list("ABCDEF"))
+    if mode != "standard":
+        scene.mode = mode
+    page = scene.pages[0]
+    page.review = Design(
+        regions=[{"id": "all", "bounds": [0, 0, 960, 540]}], texts={n.id: "x" for n in page.nodes}
+    )
+
+    def fix(page, *args):
+        node = next(n for n in page.nodes if n.text != "x")
+        node.text = "x"
+        return [{"operation": "wrong_text", "object": node.id}]
+
+    monkeypatch.setattr(pipeline, "_fix_page", fix)
+    result = pipeline.check(scene, tmp_path, repair=True)
+    assert result["rounds_used"] == rounds and result["stop_reason"] == "budget_exhausted"
+    output = core.create(Scene.model_validate(result["scene"]), tmp_path / "result")["outputs"][0]
+    assert not output["review"]["repairs"]
+    assert output["review"]["rounds_used"] == rounds
+    assert core.digest(output["path"]) == output["sha256"]
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_keep_initial_file_on_stall_or_error(tmp_path, monkeypatch, broken):
+    scene = draft()
+    scene.pages[0].nodes[0].text = "X"
+
+    def fix(page, *args):
+        if broken:
+            page.nodes[0].x = -100
+        return [{"operation": "noop"}]
+
+    monkeypatch.setattr(pipeline, "_fix_page", fix)
+    output = core.create(scene, tmp_path / "kept")["outputs"][0]
+    r = output["review"]
+    assert r["stop_reason"] == ("invalid_candidate" if broken else "no_improvement")
+    assert r["rounds_used"] == 1 and not r["retry"]
+    assert core.inspect(output["path"])["pages"][0]["items"][0]["text"] == "X"
+
+
+def test_normalize_only_unambiguous_geometry():
+    data = flow(["A"]).model_dump()
+    n = data["pages"][0]["nodes"][0]
+    n.update(rotation=450, x=-0.2)
+    node = Scene.model_validate(data).pages[0].nodes[0]
+    assert node.rotation == 90 and node.x == 0
+    n["x"] = -12
+    with pytest.raises(ValueError, match="Outside canvas"):
+        Scene.model_validate(data)
+
+
+def test_cli_and_mcp_delivery_modes(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("FIGFERRY_HOME", str(tmp_path / "state"))
+    scene = draft()
+    scene.pages[0].review.arrows["edge1"] = ("step3", "step2")
+    path = tmp_path / "draft.json"
+    path.write_text(scene.model_dump_json(), encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["figferry", "create", str(path), "--mode", "fast", "-o", str(tmp_path / "cli")],
+    )
+    assert cli.main() == 0
+    assert json.loads(capsys.readouterr().out)["outputs"][0]["review"]["max_repairs"] == 1
+    ctrl = Control("test")
+    try:
+        server = build(tmp_path, ctrl)
+        scene.mode = "precision"
+        response = asyncio.run(
+            server.call_tool(
+                "create_figure", {"scene": scene.model_dump(mode="json"), "output_stem": "mcp"}
+            )
+        )[1]
+        result = response["outputs"][0]["review"]
+        assert result["max_repairs"] == 5
+        assert result["status"] == "needs_review" and result["complete"] and not result["retry"]
+    finally:
+        ctrl.close()

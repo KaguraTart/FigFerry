@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Id = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_.-]{0,95}$")]
 Color = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
@@ -57,6 +57,13 @@ class Node(Spec):
     points: list[tuple[float, float]] | None = Field(None, min_length=2, max_length=4096)
     dashed: bool = False
     radius: float | None = Field(None, ge=0, le=0.5)
+
+    @field_validator("rotation", mode="before")
+    @classmethod
+    def normalize_turns(cls, angle):
+        if isinstance(angle, (int, float)) and abs(angle) > 360:
+            return angle % 360
+        return angle
 
     @model_validator(mode="after")
     def valid(self):
@@ -299,7 +306,8 @@ class Page(Spec):
         names = Counter(s.id for s in self.nodes + self.edges)
         groups = {n.group for n in self.nodes if n.group}
         if max(names.values()) > 1 or groups.intersection(names):
-            raise ValueError(f"Repeated object ID on {self.id}")
+            duplicates = {k for k, v in names.items() if v > 1} | groups.intersection(names)
+            raise ValueError(f"Repeated object ID on {self.id}: {sorted(duplicates)[:10]}")
         nodes = endpoints(self)
         wires = {edge.id: edge for edge in self.edges}
         for edge in self.edges:
@@ -330,6 +338,8 @@ class Page(Spec):
 class Scene(Spec):
     """Logical drawing coordinates. PPTX always fits this canvas on a fixed 16:9 slide."""
 
+    mode: Literal["fast", "standard", "precision"] = "standard"
+    repair_rounds: int = Field(0, ge=0, le=5)
     intent: Literal["create", "recreate"] = "create"
     width: Length = Field(
         960, description="Logical drawing width, independent of the 960 pt PPTX slide width."
@@ -366,6 +376,11 @@ class Scene(Spec):
                 if any(not (0 <= x <= self.width and 0 <= y <= self.height) for x, y in guides):
                     raise ValueError(f"Outside canvas: {page.id}/{e.id}")
             for n in page.nodes:
+                # Correct rounding spill only. Never shrink or clip source shapes.
+                for axis, extent, limit in (("x", n.w, self.width), ("y", n.h, self.height)):
+                    value = getattr(n, axis)
+                    if extent <= limit and -0.5 <= value <= limit - extent + 0.5:
+                        setattr(n, axis, min(max(value, 0), limit - extent))
                 if (
                     n.x < 0
                     or n.y < 0

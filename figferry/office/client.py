@@ -191,14 +191,17 @@ def execute(action, controller, output=None, **params):
     if draft:
         result["draft_review"] = draft
         result["already_inserted"] = True
+        result["retry"] = False
         result["review_status"] = draft["status"]
         if draft["source_pages"]:
             result["live_review"] = _check_inserted(
                 body, result, params["scene"], params.get("folder") or "."
             )
-            result["review_status"] = result["live_review"]["status"]
+            result["review_status"] = (
+                result["live_review"]["status"] if draft["passed"] else draft["status"]
+            )
             if not result["live_review"]["passed"]:
-                result["ok"] = False
+                result["review_status"] = "needs_review"
                 result["next"] = (
                     "Slide already inserted. Inspect it and do not repeat the insertion."
                 )

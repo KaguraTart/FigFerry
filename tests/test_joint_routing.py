@@ -154,12 +154,13 @@ def test_joint_solver_releases_competing_lanes():
     )
 
 
-def test_unroutable_wall_blocks_release(tmp_path):
+def test_unroutable_wall_reports_findings(tmp_path):
     scene = corridor()
     scene.pages[0].nodes[2].h = scene.height
-    with pytest.raises(pipeline.ReviewBlocked):
-        core.create(scene, tmp_path / "blocked.pptx")
-    assert not list(tmp_path.iterdir())
+    result = core.create(scene, tmp_path / "wall.pptx")["outputs"][0]
+    assert result["review"]["status"] == "needs_review"
+    assert result["review"]["pages"][0]["findings"]
+    assert list(tmp_path.iterdir()) == [tmp_path / "wall.pptx"]
 
 
 def test_same_height_via_and_disconnected_link(tmp_path):

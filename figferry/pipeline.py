@@ -3,6 +3,8 @@
 import hashlib
 import tempfile
 from pathlib import Path
+from subprocess import TimeoutExpired
+from zipfile import BadZipFile
 
 from . import (
     channels,
@@ -18,7 +20,28 @@ from . import (
 )
 from .model import Scene, endpoints
 
-MAX_REPAIRS = 3
+REPAIR_LIMITS = {"fast": 1, "standard": 2, "precision": 5}
+MAX_REPAIRS = REPAIR_LIMITS["standard"]
+BLOCKERS = {"raster_page", "whole_reference", "unchecked_raster"}
+
+
+def _quality(pages):
+    """Prefer sound structure and correct content before cosmetic gains."""
+    errors = [i for p in pages for i in p["findings"] if i["severity"] == "error"]
+    semantic = sum(
+        i["code"] in {"wrong_text", "missing_node", "wrong_direction", "wrong_endpoints"}
+        for i in errors
+    )
+    stages = [s for p in pages for s in (p["regions"] or [p["whole"]]) if s]
+    scores = sum(v for s in stages for v in s["scores"].values() if v is not None)
+    return (
+        sum(p["passed"] for p in pages),
+        -semantic,
+        -len(errors),
+        sum(s["passed"] for s in stages),
+        round(scores, 5),
+        -sum(len(p["findings"]) for p in pages),
+    )
 
 
 class ReviewBlocked(ValueError):
@@ -34,7 +57,7 @@ class ReviewBlocked(ValueError):
         super().__init__(
             f"Review blocked on {first['page']}/{stage.get('id', 'whole')}: "
             + ", ".join(problems + stage["failed_thresholds"])
-            + ". Run audit or correct to review the draft. No file published."
+            + ". Replace disallowed images with native objects or documented local crops."
         )
 
 
@@ -154,13 +177,25 @@ def _draw_and_review(scene, path, folder, sources, region, capture=None):
 
             with tempfile.TemporaryDirectory(dir=path.parent) as td:
                 png = Path(td) / "page.png"
-                meta = preview(path, png, number)
-                image = comparison.read_image(png)
-                render_info = {"renderer": meta["renderer"], "preview_sha256": core.digest(png)}
+                try:
+                    meta = preview(path, png, number)
+                    image = comparison.read_image(png)
+                    render_info = {"renderer": meta["renderer"], "preview_sha256": core.digest(png)}
+                except (OSError, RuntimeError, TimeoutExpired) as exc:
+                    render_info = {"preview_error": str(exc)[:300]}
         if src is not None and image is not None and path.suffix.lower() == ".pptx":
             image = widescreen.Placement.fit(scene.width, scene.height).artwork(image)
         readback = [i for i in data["issues"] if i["object"].split("/", 1)[0] == p.id]
-        result = review.review_page(p, (scene.width, scene.height), readback, src, image, region, folder=folder)
+        result = review.review_page(
+            p,
+            (scene.width, scene.height),
+            readback,
+            src,
+            image,
+            region,
+            folder=folder,
+            preview_error=render_info.get("preview_error"),
+        )
         if src is not None and image is not None and not result["passed"]:
             result["alignment"] = registration.suggest(
                 p, (scene.width, scene.height), src, image, region
@@ -223,49 +258,85 @@ def evaluate(scene, path, folder, *, repair=False, region=None, capture=None):
         baseline = {page.id: page.review.model_copy(deep=True) for page in scene.pages}
         current = scene.model_copy(update={"baseline": baseline})
     history = []
-    previous = None
     rejected = {}
-    for attempt in range(MAX_REPAIRS + 1):
-        data, pages = _draw_and_review(current, path, folder, sources, region, capture)
-        if previous and _regression(previous[1], pages, history[-1]["changes"]):
-            current, _ = previous
-            data, pages = _draw_and_review(current, path, folder, sources, region)
-            history[-1]["rolled_back"] = True
+    limit = REPAIR_LIMITS[scene.mode]
+    remaining = max(0, limit - scene.repair_rounds) if repair else 0
+    data, pages = _draw_and_review(current, path, folder, sources, region, capture)
+    stop = "budget_exhausted" if repair else "audit_only"
+    if any(p.get("preview_error") for p in pages):
+        remaining = 0
+        stop = "preview_unavailable"
+    if any(i["code"] in BLOCKERS for p in pages for i in p["findings"]):
+        remaining = 0
+        stop = "invalid_raster"
+    for attempt in range(remaining):
+        if all(p["passed"] for p in pages):
             break
-        if all(p["passed"] for p in pages) or not repair or attempt == MAX_REPAIRS:
-            break
-        candidate = current.model_copy(deep=True)
-        changes = []
-        for p, result in zip(candidate.pages, pages):
-            if not result["passed"]:
-                fixed = _fix_page(p, result["findings"], (scene.width, scene.height), rejected)
-                if not fixed and not result["findings"]:
-                    canvas = (scene.width, scene.height)
-                    if result.get("alignment"):
-                        fixed = registration.align(p, canvas, result["alignment"])
-                    if result.get("line_evidence"):
-                        fixed.extend(
-                            registration.align_panels(p, result["line_evidence"].get("panels", []))
-                        )
-                        fixed.extend(registration.align_routes(p, canvas, result["line_evidence"]))
-                changes.extend(fixed)
-        if not changes:
-            break
-        checked = Scene.model_validate(candidate.model_dump())
-        history.append(
-            {
-                "round": attempt + 1,
+        try:
+            candidate = current.model_copy(deep=True)
+            changes = []
+            for p, result in zip(candidate.pages, pages):
+                if not result["passed"]:
+                    fixed = _fix_page(p, result["findings"], (scene.width, scene.height), rejected)
+                    if not fixed and not result["findings"]:
+                        canvas = (scene.width, scene.height)
+                        if result.get("alignment"):
+                            fixed = registration.align(p, canvas, result["alignment"])
+                        if result.get("line_evidence"):
+                            fixed.extend(
+                                registration.align_panels(
+                                    p, result["line_evidence"].get("panels", [])
+                                )
+                            )
+                            fixed.extend(
+                                registration.align_routes(p, canvas, result["line_evidence"])
+                            )
+                    changes.extend(fixed)
+            if not changes:
+                stop = "no_changes"
+                break
+            entry = {
+                "round": scene.repair_rounds + attempt + 1,
                 "changes": changes,
                 "issues_before": sum(len(p["findings"]) for p in pages),
             }
-        )
-        previous = current, pages
-        current = checked
+            history.append(entry)
+            checked = Scene.model_validate(candidate.model_dump())
+            # Each trial writes a separate native file. A failed trial cannot damage the draft.
+            with tempfile.TemporaryDirectory(dir=path.parent) as scratch:
+                trial = Path(scratch) / path.name
+                new_data, new_pages = _draw_and_review(checked, trial, folder, sources, region)
+                if any(p.get("preview_error") for p in new_pages):
+                    raise RuntimeError("Candidate preview unavailable")
+                if _regression(pages, new_pages, changes) or _quality(new_pages) <= _quality(pages):
+                    entry["rolled_back"] = True
+                    stop = "no_improvement"
+                    break
+                trial.replace(path)
+            current, data, pages = checked, new_data, new_pages
+        except (
+            ValueError,
+            RuntimeError,
+            OSError,
+            ArithmeticError,
+            TimeoutExpired,
+            BadZipFile,
+        ) as exc:
+            if len(history) == attempt:
+                history.append({"round": scene.repair_rounds + attempt + 1, "changes": []})
+            history[-1].update(rolled_back=True, error=str(exc)[:400])
+            stop = "invalid_candidate"
+            break
     ok = all(p["passed"] for p in pages)
     scope = "region" if region else "whole"
     outcome = "reference_checked" if len(sources) == len(scene.pages) else "structure_only"
     quality = {
         "status": outcome if ok else "blocked",
+        "mode": scene.mode,
+        "max_repairs": limit,
+        "rounds_used": scene.repair_rounds + len(history),
+        "stop_reason": "targets_met" if ok else stop,
+        "retry": False,
         "scope": scope,
         "passed": ok,
         "limits": review.LIMITS,
@@ -275,7 +346,11 @@ def evaluate(scene, path, folder, *, repair=False, region=None, capture=None):
         "scene_sha256": hashlib.sha256(current.model_dump_json().encode()).hexdigest(),
     }
     if sources:
-        data["visual_review"] = "render comparison" if ok else "render comparison failed"
+        data["visual_review"] = (
+            "unavailable"
+            if stop == "preview_unavailable"
+            else ("render comparison" if ok else "render comparison failed")
+        )
     return current, data, quality
 
 
@@ -287,6 +362,11 @@ def check(scene, folder, fmt="pptx", *, repair=False, region=None, capture=None)
             scene, path, folder, repair=repair, region=region, capture=capture
         )
     if repair:
+        if report["rounds_used"]:
+            corrected = corrected.model_copy(update={"repair_rounds": report["rounds_used"]})
+            report["scene_sha256"] = hashlib.sha256(
+                corrected.model_dump_json().encode()
+            ).hexdigest()
         report["scene"] = corrected.model_dump(
             mode="json", exclude_none=True, exclude_defaults=True
         )
@@ -295,6 +375,10 @@ def check(scene, folder, fmt="pptx", *, repair=False, region=None, capture=None)
 
 def approved(scene, path, folder):
     _, data, quality = evaluate(scene, path, folder, repair=True)
-    if not quality["passed"]:
+    if any(i["code"] in BLOCKERS for p in quality["pages"] for i in p["findings"]):
         raise ReviewBlocked(quality)
+    if not quality["passed"]:
+        quality["status"] = "needs_review"
+        quality["next"] = "Stop. Report remaining findings and scores with the delivered result."
+    quality["complete"] = True
     return {**core.summary(data), "review": quality}
