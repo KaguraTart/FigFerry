@@ -63,7 +63,25 @@ def _fix_page(page, findings, canvas, rejected):
         changed.extend(layout.place_captions(page, canvas))
     if reroute:
         nodes = endpoints(page)
+        local = False
+        if plan and plan.reference:
+            through_text = {
+                f["objects"][0] for f in findings if f["code"] == "connector_through_text"
+            }
+            for j, e in enumerate(page.edges):
+                if e.id not in through_text or not (e.via or e.waypoints):
+                    continue
+                if fixed := routing.detour(
+                    page, e, *canvas, rejected=rejected.get((page.id, e.id), ()), local_only=True
+                ):
+                    page.edges[j] = fixed
+                    local = True
+        # Render local improvements before attempting a page-wide reroute.
+        if local:
+            reroute.clear()
         for _ in range(2):
+            if not reroute:
+                break
             for j, e in enumerate(page.edges):
                 if e.id not in reroute:
                     continue
@@ -132,6 +150,12 @@ def _draw_and_review(scene, path, folder, sources, region, capture=None):
 
 def _regression(previous, pages, changes):
     for old, new in zip(previous, pages):
+        rerouted = any(c["operation"] == "reroute" and c["page"] == old["page"] for c in changes)
+        if rerouted and not new["passed"]:
+            before = old.get("diagnostic_reference")
+            after = new.get("diagnostic_reference")
+            if before is not None and after is not None and after + 0.005 < before:
+                return True
         aligned = any(
             c["operation"] in ("align_label", "align_route", "align_panel")
             and c["page"] == old["page"]

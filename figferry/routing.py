@@ -296,7 +296,33 @@ def shared_lane(first, second, separation):
     return None
 
 
-def detour(page: Page, edge: Edge, width: float, height: float, *, rejected=()) -> Edge | None:
+def around_label(points, label, gap, canvas):
+    """Bypass a label on a single near-axis leg without replacing the rest of a bus."""
+    if len(points) > 30 or label.rotation:
+        return
+    for i, (a, b) in enumerate(pairwise(points)):
+        axis = int(abs(b[1] - a[1]) > abs(b[0] - a[0]))
+        cross = 1 - axis
+        if abs(b[cross] - a[cross]) > gap or not hits([a, b], label):
+            continue
+        lo = (label.x - gap, label.y - gap)
+        hi = (label.x + label.w + gap, label.y + label.h + gap)
+        start, end = sorted((a[axis], b[axis]))
+        if not start + gap < lo[axis] < hi[axis] < end - gap:
+            continue
+        entry, exit_ = (lo[axis], hi[axis]) if a[axis] < b[axis] else (hi[axis], lo[axis])
+        for lane in sorted((lo[cross], hi[cross]), key=lambda v: abs(a[cross] - v)):
+            if not 0 < lane < canvas[cross]:
+                continue
+            bypass = [(entry, a[cross]), (entry, lane), (exit_, lane), (exit_, b[cross])]
+            if axis:
+                bypass = [(y, x) for x, y in bypass]
+            yield [*points[: i + 1], *bypass, *points[i + 1 :]]
+
+
+def detour(
+    page: Page, edge: Edge, width: float, height: float, *, rejected=(), local_only=False
+) -> Edge | None:
     """Improve a native route without changing logical terminals, arrow end or styling."""
     nodes = endpoints(page)
     source, target = nodes[edge.source], nodes[edge.target]
@@ -340,6 +366,25 @@ def detour(page: Page, edge: Edge, width: float, height: float, *, rejected=()) 
     old_crossings = {e.id for e in crossed}
     old_count = len(old_hits) + len(old_crossings)
     tip_length = edge.width * {"sm": 2, "med": 3, "lg": 4}[edge.head_size]
+    if local_only:
+        for n in blocked:
+            if not (n.text or n.cells):
+                continue
+            for points in around_label(original, n, 1.5 + edge.width, (width, height)):
+                if (
+                    points in rejected
+                    or hits(points, n)
+                    or any(hits(points, item) for item in (source, target))
+                ):
+                    continue
+                if edge.arrow and dist(*(points[:2] if edge.reverse else points[-2:])) < tip_length:
+                    continue
+                if any(hits(points, item) for item in objects if item.id not in old_hits):
+                    continue
+                if any(e.id not in old_crossings for e in crosses(points)):
+                    continue
+                return Edge(**base, start=old_start, end=old_end, waypoints=points[1:-1])
+        return None
     for fallback in (False, True):
         if fallback:
             if not old_count:
