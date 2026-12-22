@@ -14,6 +14,7 @@ from . import (
     registration,
     review,
     routing,
+    widescreen,
 )
 from .model import Scene, endpoints
 
@@ -156,6 +157,8 @@ def _draw_and_review(scene, path, folder, sources, region, capture=None):
                 meta = preview(path, png, number)
                 image = comparison.read_image(png)
                 render_info = {"renderer": meta["renderer"], "preview_sha256": core.digest(png)}
+        if src is not None and image is not None and path.suffix.lower() == ".pptx":
+            image = widescreen.Placement.fit(scene.width, scene.height).artwork(image)
         readback = [i for i in data["issues"] if i["object"].split("/", 1)[0] == p.id]
         result = review.review_page(p, (scene.width, scene.height), readback, src, image, region)
         if src is not None and image is not None and not result["passed"]:

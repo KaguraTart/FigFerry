@@ -1,5 +1,7 @@
 # Scene input
 
+PowerPoint and WPS use a fixed 960 × 540 pt slide (16:9). Use this canvas for new layouts. When tracing a source, keep its logical width, height, measurements and review boxes. Export automatically fits and centers the artwork on the slide. Do not scale or pad it a second time. Use the physical point coordinates returned by inspection for edits to existing slides. draw.io retains the logical dimensions.
+
 For editable PowerPoint math, use inline TeX in the text of an ordinary shape, including a text box. In JSON, write `"text": "Rate $v_i=\\frac{d_i}{t}$"` and use exactly the same string in `review.texts`. This requires local Pandoc. A single label may mix text and several equations. A formula in a table needs its own shape. Inspect the returned `equations` to check that each expression survived as Office Math. Use PowerPoint's equation editor for subsequent changes. The draw.io backend retains the text notation.
 
 Coordinates are points. The origin is the top left. IDs are unique within a page. Edge references are page-local. Use a separate text object for chart captions or edge labels.

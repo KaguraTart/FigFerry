@@ -2,6 +2,8 @@
 
 ## 从原图建立检查清单
 
+PPTX 的完整预览始终为 16∶9，按原图坐标记录分区。审查只对照等比放置的内容区域，新增的页边留白不计入分数。对照后还要检查整页预览是否完整。
+
 把用户授权的参考图放在工作区可读位置。需要暂存附件时使用临时工作目录，用完只清理本次创建的临时文件。不要把原图放进成品。MCP 用工作区相对路径，命令行用场景文件所在目录的相对路径。
 
 1. 用原图像素标注各区的左、上、宽、高，传给 `design_figure(reference, regions, width)`。返回的 `width`、`height` 和 `intent` 放在场景顶层，`review` 放在对应的页。用 `pixels_to_points` 等比换算坐标。按实际布局分区，覆盖所有对象中心和跨区关系。
@@ -45,6 +47,8 @@
 当全部区域完成，省略 `region` 调用 `audit_figure`，逐页检查 `whole.passed`。局部失败时 `whole` 为空。再次核对完整预览，再调用一次 `create_figure` 或 `powerpoint_insert`。实时插页后还要读 `live_review`，已插入但复核失败时检查当前页，避免重复插入。保持微软雅黑，只交付用户选定的一种格式。
 
 ## Scoring and evidence
+
+The PPTX preview shows the full 16:9 slide. Reference comparisons use the fitted artwork area, excluding added margins. Verify the whole slide visually as well.
 
 For confirmed independent routes in the source inventory, correction may insert a physical gap when at least one route is dashed or has explicit waypoints. Zoom in and check both bindings, arrow direction and clearance. A missing or crowded crossing produces `connector_gap_unavailable`. If a crop is tighter than its measured bounds, check both the original content position and its outer frame. Keep the source inventory unchanged.
 

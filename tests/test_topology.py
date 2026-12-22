@@ -198,25 +198,30 @@ def assembly():
     )
 
 
-def test_both_formats_retain_native_bindings_and_group(tmp_path):
+def test_both_formats_retain_native_bindings_and_group(tmp_path, native_coordinates):
     scene = assembly()
     assert scene == Scene.model_validate_json(scene.model_dump_json(exclude_defaults=True))
     for name in ("native.pptx", "native.drawio"):
         path = tmp_path / name
+        point = native_coordinates(scene, path.suffix[1:])
         core.create(scene, path)
         core.verify(scene, core.inspect(path))
         moved = tmp_path / ("moved" + path.suffix)
         core.modify(
             path,
             moved,
-            [Edit(page="sample", id="S", x=45), Edit(page="sample", id="fork", x=250)],
+            [
+                Edit(page="sample", id="S", x=point(45, 0)[0]),
+                Edit(page="sample", id="fork", x=point(250, 0)[0]),
+            ],
             core.digest(path),
         )
         items = core.inspect(moved)["pages"][0]["items"]
         routes = {v["id"]: v["route"] for v in items if v.get("route")}
-        assert routes["trunk"] == [[135, 140], [250, 140]]
+        for actual, x in zip(routes["trunk"], (135, 250), strict=True):
+            assert actual == pytest.approx(point(x, 140), abs=0.002)
         for key in ("a", "b"):
-            assert routes[key][0][0] == pytest.approx(250.01, abs=0.001)
+            assert routes[key][0][0] == pytest.approx(point(250.01, 0)[0], abs=0.001)
     with ZipFile(tmp_path / "native.pptx") as archive:
         root = ET.fromstring(archive.read("ppt/slides/slide1.xml"))
     assert len(root.findall(".//{*}grpSp")) == 1

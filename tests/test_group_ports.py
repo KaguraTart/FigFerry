@@ -61,8 +61,9 @@ def chart():
 
 
 @pytest.mark.parametrize("fmt", ["pptx", "drawio"])
-def test_native_group_side_ports_survive_move(tmp_path, fmt):
+def test_native_group_side_ports_survive_move(tmp_path, fmt, native_coordinates):
     scene = chart()
+    place = native_coordinates(scene, fmt)
     p = scene.pages[0]
     original = tmp_path / ("original." + fmt)
     core.create(scene, original)
@@ -71,19 +72,26 @@ def test_native_group_side_ports_survive_move(tmp_path, fmt):
     items = {i["id"]: i for i in raw["pages"][0]["items"]}
     for edge in p.edges:
         for point, expected in zip(items[edge.id]["route"], routing.route(p, edge), strict=True):
-            assert point == pytest.approx(expected, abs=0.002)
+            assert point == pytest.approx(place(*expected), abs=0.002)
     items["upper"]["route"][0][1] += 1
     with pytest.raises(ValueError, match="port"):
         core.verify(scene, raw)
 
     moved = tmp_path / ("moved." + fmt)
     core.modify(
-        original, moved, [Edit(page="chart", id="right", x=320, y=90)], core.digest(original)
+        original,
+        moved,
+        [Edit(page="chart", id="right", x=place(320, 90)[0], y=place(320, 90)[1])],
+        core.digest(original),
     )
     items = {i["id"]: i for i in core.inspect(moved)["pages"][0]["items"]}
-    assert items["upper"]["route"] == [[130, 98], [320, 118]]
-    assert items["lower"]["route"] == [[130, 182], [320, 202]]
-    assert items["top"]["route"] == [[332, 90], [302, 25], [110, 25], [110, 70]]
+    for key, path in {
+        "upper": [(130, 98), (320, 118)],
+        "lower": [(130, 182), (320, 202)],
+        "top": [(332, 90), (302, 25), (110, 25), (110, 70)],
+    }.items():
+        for actual, xy in zip(items[key]["route"], path, strict=True):
+            assert actual == pytest.approx(place(*xy), abs=0.002)
 
 
 def test_site_constraints():

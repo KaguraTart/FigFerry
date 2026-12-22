@@ -63,7 +63,7 @@ figferry bundle clients-live --workspace output --powerpoint
 
 命令行也可以使用 `figferry office insert --scene examples/uav.json --session "$SESSION" --revision "$REVISION"`，其中两个值来自刚才的检查。场景在内存中转成一页原生对象，不产生中间 PPTX。
 
-实时插入和改字只修改打开的文稿。请在 PowerPoint 中保存。单页导出不会保存其余页。插入时 PowerPoint 按目的文稿尺寸缩放，需保持原始比例时可单独创建保留尺寸的工作副本。
+新建 PPTX 固定使用 16∶9 宽屏（960 × 540 磅）。绘舟在插入、移动和改字前会核对当前文稿的比例。其他比例的文稿仍可查看，绘舟会停止写入，保留原文稿及其尺寸。需要实时绘制时，请打开 16∶9 宽屏文稿。实时修改需在 PowerPoint 中保存。单页导出只保存当前页。
 
 ```sh
 figferry office starter --source output/figure.pptx -o output/review.pptx

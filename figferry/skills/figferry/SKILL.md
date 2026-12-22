@@ -9,6 +9,8 @@ description: 使用绘舟 FigFerry 分区复刻、审查、修正或创作科研
 
 ## 复刻先走四阶段
 
+所有新建 PPTX 固定为 16∶9 宽屏（960 × 540 磅）。创作直接在此页面布局。复刻时保留原图的逻辑坐标，绘舟自动等比缩放、居中留白。不要手工再次加边、拉伸、裁切或更改幻灯片尺寸。WPS 的 PPTX 同样适用。draw.io 保留原画布。
+
 复刻先用 `measure_figure` 提取候选框、颜色、线段、文字墨迹范围与公式候选。用 `ink` 和 `font_size_hint` 估算字号。按原图全局坐标作图，局部用 `crop=[x,y,w,h]`。结合原图逐个确认下标、运算符、箭头尖端和版面边界。识别遗漏必须补录。只在确实测得位置的对象上填写目标框。检查 `alignment` 给出的位移和字号建议。在 `line_evidence` 中用 `source_gaps` 找漏画的长线段，用 `unsupported_legs` 核对绕行线路，逐个修正拐点。命令行等价入口为 `figferry measure source.png`。
 
 PowerPoint 的公式、单独变量、上下标和组合符号使用原生公式编辑器。把每段公式写为 `$LaTeX$` 放在形状的 `text` 及对应 `review.texts` 中，中文保留在公式外，例如 `速度 $v_i$`。先看 status.powerpoint_equations，缺少 Pandoc 时解决依赖，不能用文本外观或截图替代公式。交付前回读 `equations` 并复核数学含义。
@@ -66,7 +68,7 @@ PowerPoint 的公式、单独变量、上下标和组合符号使用原生公式
 
 用户明确要求实时操作时，先用 powerpoint_status 选文稿，再用 powerpoint_inspect 确认会话、当前页、能力、版本和顶层对象。只有当前页实际返回 officejs-context-sync 才报告已连接。工作副本用文件模式说明。
 
-核对 session 和 revision 后，单行文本可用 powerpoint_edit，绘制新图时直接向 powerpoint_insert 传单页 scene，不传 path，不先调用 create_figure 或 create_flow。新页插在当前页之后并自动选中。写入后重新读取，用 powerpoint_snapshot 省略 output 查看原生预览，允许时传 include_image=true，检查所有文字均为微软雅黑。若输出文稿的比例不同，请先说明缩放。单页另存和当前文稿保存须分别说明。超时或文稿切换时先核对状态。结束时释放控制权。
+核对 session 和 revision 后，单行文本可用 powerpoint_edit，绘制新图时直接向 powerpoint_insert 传单页 scene，不传 path，不先调用 create_figure 或 create_flow。新页插在当前页之后并自动选中。写入后重新读取，用 powerpoint_snapshot 省略 output 查看原生预览，允许时传 include_image=true，检查所有文字均为微软雅黑。只在 16∶9 文稿中写入，不修改现有演示文稿的页面尺寸。单页另存和当前文稿保存须分别说明。超时或文稿切换时先核对状态。结束时释放控制权。
 
 移动顶层图形或组合用 powerpoint_move，按点传入 x 和 y。移动后复查对象位置、关联连线和预览。新建外接组合连线时，把组合 ID 用作端点。连接线用原生 Edge，装饰折线才使用路径。
 

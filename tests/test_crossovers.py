@@ -78,8 +78,11 @@ def conflicts(p):
 
 @pytest.mark.parametrize("fmt", ["pptx", "drawio"])
 @pytest.mark.parametrize("reverse,stagger", [(False, False), (True, True)])
-def test_two_native_gaps_preserve_terminals_and_direction(tmp_path, fmt, reverse, stagger):
+def test_two_native_gaps_preserve_terminals_and_direction(
+    tmp_path, fmt, reverse, stagger, native_coordinates
+):
     scene = wires(reverse=reverse, stagger=stagger)
+    point = native_coordinates(scene, fmt)
     p = scene.pages[0]
     before = conflicts(p)
     assert [issue["code"] for issue in before] == ["connector_crossing"] * 2
@@ -118,10 +121,10 @@ def test_two_native_gaps_preserve_terminals_and_direction(tmp_path, fmt, reverse
     with pytest.raises(ValueError, match="clearance"):
         core.verify(scene, raw)
     moved = tmp_path / ("moved." + fmt)
-    core.modify(path, moved, [Edit(page="routes", id="top", y=4)], core.digest(path))
+    core.modify(path, moved, [Edit(page="routes", id="top", y=point(0, 4)[1])], core.digest(path))
     cells = {n["id"]: n for n in core.inspect(moved)["pages"][0]["items"]}
-    assert cells["flow"]["route"][0] == [180, 34]
-    assert cells["flow"]["route"][-1] == [180, 220]
+    assert cells["flow"]["route"][0] == pytest.approx(point(180, 34), abs=0.002)
+    assert cells["flow"]["route"][-1] == pytest.approx(point(180, 220), abs=0.002)
     assert len(cells["flow"]["gaps"]) == 2
 
 
@@ -208,7 +211,7 @@ def test_crop_must_fit_and_cannot_cover_a_passing_connector():
 
 
 @pytest.mark.parametrize("fmt", ["pptx", "drawio"])
-def test_native_crop_branches_keep_distinct_measured_sites(tmp_path, fmt):
+def test_native_crop_branches_keep_distinct_measured_sites(tmp_path, fmt, native_coordinates):
     Image.new("RGB", (90, 60), "#C4C0EF").save(tmp_path / "sample.png")
     s = Scene.model_validate(
         {
@@ -267,13 +270,16 @@ def test_native_crop_branches_keep_distinct_measured_sites(tmp_path, fmt):
     raw = core.inspect(path)
     core.verify(s, raw)
     items = {n["id"]: n for n in raw["pages"][0]["items"]}
-    assert items["feed"]["route"][-1] == [110, 80]
-    assert items["arm"]["route"] == [[135, 100], [135, 150], [135, 180]]
+    point = native_coordinates(s, fmt)
+    assert items["feed"]["route"][-1] == point(110, 80)
+    assert items["arm"]["route"] == [point(135, y) for y in (100, 150, 180)]
     moved = tmp_path / ("shifted." + fmt)
-    core.modify(path, moved, [Edit(page="main", id="sample", x=118)], core.digest(path))
+    core.modify(
+        path, moved, [Edit(page="main", id="sample", x=point(118, 0)[0])], core.digest(path)
+    )
     items = {n["id"]: n for n in core.inspect(moved)["pages"][0]["items"]}
-    assert items["feed"]["route"][-1] == [118, 80]
-    assert items["arm"]["route"][0] == [143, 100]
+    assert items["feed"]["route"][-1] == pytest.approx(point(118, 80), abs=0.002)
+    assert items["arm"]["route"][0] == pytest.approx(point(143, 100), abs=0.002)
 
 
 def test_new_frame_ports_do_not_move_an_obstructed_lead():
@@ -311,7 +317,7 @@ def test_unconfirmed_wires_are_not_automatic_candidates():
 
 @pytest.mark.parametrize("fmt", ["drawio", "pptx"])
 @pytest.mark.parametrize("insets", [(10, 0, 0, 0), (0, 7, 0, 0), (0, 0, 8, 3)])
-def test_preserve_inner_crop_in_native_frame(tmp_path, fmt, insets):
+def test_preserve_inner_crop_in_native_frame(tmp_path, fmt, insets, native_coordinates):
     x, y = 35, 40
     lft, top, right, bottom = insets
     w, h = 100 - lft - right, 55 - top - bottom
@@ -354,9 +360,10 @@ def test_preserve_inner_crop_in_native_frame(tmp_path, fmt, insets):
     raw = core.inspect(path)
     core.verify(restored, raw)
     items = {n["id"]: n for n in raw["pages"][0]["items"]}
-    assert items["sample"]["bounds"] == [x, y, 100, 55]
-    assert items["crop:sample"]["bounds"][2:] == [w, h]
-    assert items["lead"]["route"][0] == [135, 67.5]
+    point = native_coordinates(scene, fmt)
+    assert items["sample"]["bounds"] == pytest.approx(point(x, y, 100, 55), abs=0.002)
+    assert items["crop:sample"]["bounds"][2:] == pytest.approx(point(0, 0, w, h)[2:], abs=0.002)
+    assert items["lead"]["route"][0] == pytest.approx(point(135, 67.5), abs=0.002)
     items["crop:sample"]["bounds"][0] += 2
     with pytest.raises(ValueError, match="crop shifted"):
         core.verify(restored, raw)

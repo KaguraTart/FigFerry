@@ -84,6 +84,8 @@ const translations = {
   "文稿或当前页已变化，请重新检查。": "The presentation or selected slide changed. Inspect again.",
   "当前 PowerPoint 版本不支持此操作。": "This PowerPoint version does not support this operation.",
   "已切换页面。": "Slide selection changed.",
+  "绘舟只在 16:9 宽屏文稿中绘制，原文稿未改动。": "FigFerry requires a 16:9 widescreen deck. The presentation is unchanged.",
+  "无法确认幻灯片尺寸，已停止写入。": "Cannot verify slide size. No changes were made.",
   "插入结果不明确，请先核对文稿，避免重复。": "Insert result uncertain. Inspect the presentation before retrying.",
   "已插入，请选中新页核对。": "Inserted. Select the new slide to verify it.",
   "请选择单行、单一字体的文本对象。": "Choose a single-line label with one font.",
@@ -242,16 +244,35 @@ async function post(path, payload){
 async function current(ctx){
   const deck=ctx.presentation;
   const all=deck.slides, selection=deck.getSelectedSlides();
+  const setup=api("1.10")?deck.pageSetup:null;
+  if(setup)setup.load("slideWidth,slideHeight");
   all.load("items/id"); selection.load("items/id");
   await ctx.sync();
   const ids=all.items.map(s=>s.id);
   const slide=selection.items.length===1?selection.items[0]:null;
-  brief={document:label(),page:slide?slide.id:null,count:ids.length,
-    capabilities:{inspect:api("1.4"),edit:api("1.4"),move:api("1.4"),insert:api("1.5"),preview:api("1.8"),export:api("1.8")}};
+  const pageSize=setup?[setup.slideWidth,setup.slideHeight]:null;
+  brief={document:label(),page:slide?slide.id:null,count:ids.length,pageSize,
+    capabilities:{wideGuard:true,inspect:api("1.4"),edit:api("1.4"),move:api("1.4"),insert:api("1.5"),preview:api("1.8"),export:api("1.8")}};
   $("doc").textContent=tr(brief.document);
   $("page").textContent=slide?(ids.indexOf(slide.id)+1)+" / "+ids.length:tr("请选择一页");
   lastProbe=Date.now();
-  return {slide,ids};
+  return {slide,ids,pageSize};
+}
+async function requireWide(ctx,focus){
+  let size=focus.pageSize, tolerance=0.01;
+  if(!size && api("1.8")){
+    // Older hosts can confirm the aspect using the full slide PNG, in memory.
+    const png=focus.slide.getImageAsBase64({width:1600});
+    await ctx.sync();
+    const bytes=Uint8Array.from(atob(png.value.slice(0,32)),c=>c.charCodeAt(0));
+    const view=new DataView(bytes.buffer);
+    if(bytes.length===24 && view.getUint32(0)===0x89504e47 && view.getUint32(12)===0x49484452){
+      size=[view.getUint32(16),view.getUint32(20)];
+      tolerance=1;
+    }
+  }
+  if(!size || !size.every(v=>Number.isFinite(v)&&v>0))throw Error(tr("无法确认幻灯片尺寸，已停止写入。"));
+  if(Math.abs(size[0]-size[1]*16/9)>tolerance)throw Error(tr("绘舟只在 16:9 宽屏文稿中绘制，原文稿未改动。"));
 }
 const textShape = s=>["TextBox","GeometricShape"].includes(s.type);
 async function snapshot(ctx,focus){
@@ -272,7 +293,7 @@ async function snapshot(ctx,focus){
     }
     return item;
   });
-  const data=JSON.stringify([sid,brief.document,ids,slide.id,objects]);
+  const data=JSON.stringify([sid,brief.document,ids,slide.id,focus.pageSize,objects]);
   const revision=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(data))),b=>b.toString(16).padStart(2,"0")).join("");
   return {...brief,revision,objects,session:sid};
 }
@@ -286,6 +307,7 @@ async function execute(cmd){
     if(!brief.capabilities[cmd.action])throw Error(tr("当前 PowerPoint 版本不支持此操作。"));
     const again=await current(ctx);
     if(!again.slide || again.slide.id!==focus.slide.id)throw Error(tr("已切换页面。"));
+    if(["insert","edit","move"].includes(cmd.action))await requireWide(ctx,again);
     if(cmd.action==="insert"){
       ctx.presentation.insertSlidesFromBase64(cmd.data,{targetSlideId:focus.slide.id,formatting:"KeepSourceFormatting"});
       await ctx.sync();

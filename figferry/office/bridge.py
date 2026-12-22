@@ -135,6 +135,10 @@ class Broker:
                 )
             if session in self.jobs:
                 raise ValueError("PowerPoint is busy. Wait for the pending operation.")
+            if msg.get("action") in ("insert", "edit", "move"):
+                caps = self.panes[session][1].get("capabilities") or {}
+                if not caps.get("wideGuard"):
+                    raise ValueError("Reopen the FigFerry pane to enable 16:9 slide checks.")
             job = {"id": secrets.token_hex(16), "payload": msg, "sent": False}
             self.jobs[session] = job
             self.cond.notify_all()
@@ -162,7 +166,9 @@ class Broker:
         if not isinstance(sid, str) or not 12 <= len(sid) <= 80:
             raise ValueError("Invalid session")
         with self.cond:
-            brief = {k: body.get(k) for k in ("document", "page", "count", "capabilities")}
+            brief = {
+                k: body.get(k) for k in ("document", "page", "count", "capabilities", "pageSize")
+            }
             self.panes[sid] = (time.monotonic(), brief)
             self.cond.wait_for(lambda: not self.jobs.get(sid, {"sent": True})["sent"], timeout=4)
             job = self.jobs.get(sid)

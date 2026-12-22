@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Literal, get_args
 
-from . import FONT, crossovers, diagrams, equations, file_audit, slides
+from . import FONT, crossovers, diagrams, equations, file_audit, slides, widescreen
 from .model import Edit, Scene, endpoints
 from .routing import route
 
@@ -93,6 +93,10 @@ def inspect(path):
 
 
 def publish(temp, target):
+    if Path(target).exists():
+        raise FileExistsError(f"Choose a new output path: {target}")
+    if Path(target).suffix.lower() == ".pptx":
+        widescreen.require_wide(slides.load(temp))
     # Atomic create-if-absent. Never overwrite an unrelated document or a symlink.
     try:
         os.link(temp, target)
@@ -112,6 +116,11 @@ def summary(report):
 
 
 def verify(scene, data):
+    fit = widescreen.Placement(1, 0, 0)
+    if str(data.get("path", "")).lower().endswith(".pptx") or "width" in data:
+        if (data.get("width"), data.get("height")) != (widescreen.WIDTH, widescreen.HEIGHT):
+            raise ValueError("PowerPoint did not preserve the fixed 16:9 template")
+        fit = widescreen.Placement.fit(scene.width, scene.height)
     if len(scene.pages) != len(data["pages"]):
         raise ValueError("Page count changed")
     # A route collision is repairable after successful native readback.
@@ -151,7 +160,11 @@ def verify(scene, data):
                     (ow + ox - cx - cw) * sx,
                     (oh + oy - cy - ch) * sy,
                 )
-                if math.dist(actual_box, (n.x, n.y, n.w, n.h, *n.image_insets)) > 0.01:
+                expected_box = (
+                    *fit.point((n.x, n.y)),
+                    *(v * fit.scale for v in (n.w, n.h, *n.image_insets)),
+                )
+                if math.dist(actual_box, expected_box) > 0.01:
                     raise ValueError(f"Framed crop shifted on readback: {n.id}")
             if str(data.get("path", "")).lower().endswith(".pptx") and equations.SPAN.findall(
                 n.text
@@ -168,19 +181,21 @@ def verify(scene, data):
             actual_gaps = items[e.id].get("gaps", [])
             expected_gaps = gaps.get(e.id, ())
             if len(expected_gaps) != len(actual_gaps) or any(
-                math.dist(v.before, a) > 0.01 or math.dist(v.after, b) > 0.01
+                math.dist(fit.point(v.before), a) > 0.01 or math.dist(fit.point(v.after), b) > 0.01
                 for v, (a, b) in zip(expected_gaps, actual_gaps)
             ):
                 raise ValueError(f"Crossing clearance changed on readback: {e.id}")
             if e.start_at is not None or e.end_at is not None:
                 path = items[e.id].get("route", [])
                 expected = paths[e.id]
-                if not path or any(math.dist(path[i], expected[i]) > 0.01 for i in (0, -1)):
+                if not path or any(
+                    math.dist(path[i], fit.point(expected[i])) > 0.01 for i in (0, -1)
+                ):
                     raise ValueError(f"Connector port changed on readback: {e.id}")
             if e.waypoints:
                 saved = items[e.id].get("route", [])[1:-1]
                 if len(saved) != len(e.waypoints) or any(
-                    math.dist(a, b) > 0.01 for a, b in zip(saved, e.waypoints)
+                    math.dist(a, fit.point(b)) > 0.01 for a, b in zip(saved, e.waypoints)
                 ):
                     raise ValueError(f"Connector waypoints changed on readback: {e.id}")
             direction = "none" if not e.arrow else ("reverse" if e.reverse else "forward")

@@ -24,6 +24,8 @@ Open the file and drag **Assignment**. Both arrows should follow the middle node
 
 ## 02 Drawing prompts
 
+**PPTX slides use a fixed 16:9 widescreen template (960 × 540 pt).** Plan new figures directly on this slide. FigFerry centers a reconstruction at its original aspect ratio, with space on the sides for portrait images or above and below extra-wide images. This applies to PowerPoint and WPS. draw.io retains the scene dimensions.
+
 Describe **what to draw, how to arrange it, what should stay editable and where to put the result**. Copy any of the following prompts into your agent.
 
 ### Short prompt
@@ -35,7 +37,7 @@ Use FigFerry to recreate this image. [Attach the image]
 ### Recreate a reference image as a PPTX
 
 ```text
-Use FigFerry to recreate the attached image at its original aspect ratio.
+Use FigFerry to fit the complete reference image on a fixed 16:9 slide at its original aspect ratio.
 Use measure_figure to locate frames, labels and lines, then design_figure to record the source.
 For branches and 3D blocks use trace_figure. Zoom in to distinguish crossings from joins.
 Bind the shared trunk and each branch to the junction. Group the faces and keep each layer editable.

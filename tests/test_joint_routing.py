@@ -47,8 +47,9 @@ def corridor():
 
 
 @pytest.mark.parametrize("fmt", ["pptx", "drawio"])
-def test_alternating_walls_keep_direction_and_terminals(tmp_path, fmt):
+def test_alternating_walls_keep_direction_and_terminals(tmp_path, fmt, native_coordinates):
     raw = corridor()
+    point = native_coordinates(raw, fmt)
     audit = pipeline.check(raw, tmp_path, fmt)
     assert len(audit["pages"][0]["findings"]) == 4
     fixed = pipeline.check(raw, tmp_path, fmt, repair=True)
@@ -70,7 +71,7 @@ def test_alternating_walls_keep_direction_and_terminals(tmp_path, fmt):
     assert saved["source"] == "left" and saved["target"] == "right"
     assert len(saved["route"]) == len(pts)
     for left, right in zip(saved["route"], pts):
-        assert left == pytest.approx(right, abs=0.002)
+        assert left == pytest.approx(point(*right), abs=0.002)
     if fmt == "pptx":
         with ZipFile(f) as doc:
             xml = ElementTree.fromstring(doc.read("ppt/slides/slide1.xml"))
@@ -84,14 +85,17 @@ def test_alternating_walls_keep_direction_and_terminals(tmp_path, fmt):
     core.modify(
         f,
         after,
-        [Edit(page="dense", id="left", x=11), Edit(page="dense", id="right", x=357)],
+        [
+            Edit(page="dense", id="left", x=point(11, 0)[0]),
+            Edit(page="dense", id="right", x=point(357, 0)[0]),
+        ],
         core.digest(f),
     )
     moved = core.inspect(after)
     core.verify(s, moved)
     route = moved["pages"][0]["items"][-1]["route"]
-    assert route[0][0] == pytest.approx(pts[0][0] + 1, abs=0.002)
-    assert route[-1][0] == pytest.approx(pts[-1][0] + 2, abs=0.002)
+    assert route[0][0] == pytest.approx(point(pts[0][0] + 1, 0)[0], abs=0.002)
+    assert route[-1][0] == pytest.approx(point(pts[-1][0] + 2, 0)[0], abs=0.002)
     assert route[1:-1] == saved["route"][1:-1]
     route.pop(1)
     with pytest.raises(ValueError, match="waypoints changed"):
@@ -168,7 +172,7 @@ def test_same_height_via_and_disconnected_link(tmp_path):
     file = tmp_path / "equal.pptx"
     core.create(s, file)
     stored = core.inspect(file)["pages"][0]["items"][-1]
-    assert [190, 190] in stored["route"]
+    assert [457.5, 427.5] in stored["route"]
     assert stored["direction"] == "forward"
     deck = slides.load(file)
     section = next(shape for shape in deck.slides[0].shapes if shape.name == "leg:1:line")

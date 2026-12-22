@@ -49,7 +49,7 @@ def design(root, name, regions=None, width=960):
         "width": width,
         "height": image.height * factor,
         "review": plan.model_dump(mode="json"),
-        "next": "Transcribe texts and arrow pairs from the original before drawing. Put review on the page.",
+        "next": "Transcribe texts and arrow pairs from the original before drawing. Put review on the page. Use these logical dimensions unchanged. PPTX automatically fits them on a fixed 16:9 slide.",
     }
 
 

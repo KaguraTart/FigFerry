@@ -15,7 +15,7 @@ from pptx.oxml.ns import qn
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Pt
 
-from . import FONT, crossovers, equations, projection
+from . import FONT, crossovers, equations, projection, widescreen
 from .assets import raster
 from .file_audit import arrow_info, elbow, join_sections
 from .model import SITES, endpoints, ports
@@ -269,15 +269,15 @@ def _sections(page, slide, terminals, nodes):
 def serialize(scene, folder):
     expressions = equations.compile_scene(scene)
     prs = Presentation()
-    prs.slide_width = Pt(scene.width)
-    prs.slide_height = Pt(scene.height)
-    # The default template carries a 4:3 type even after changing the dimensions.
-    prs._element.sldSz.set("type", "custom")
+    prs.slide_width = Pt(widescreen.WIDTH)
+    prs.slide_height = Pt(widescreen.HEIGHT)
+    prs._element.sldSz.set("type", "screen16x9")
+    placement = widescreen.Placement.fit(scene.width, scene.height)
     prs.core_properties.author = ""
     prs.core_properties.last_modified_by = ""
     prs.core_properties.comments = ""
     for original in scene.pages:
-        page = crossovers.expand(projection.image_frames(original))
+        page = placement.page(crossovers.expand(projection.image_frames(original)))
         slide = prs.slides.add_slide(prs.slide_layouts[6])
         slide.name = page.id
         paint(slide.background.fill, scene.background)
@@ -593,6 +593,7 @@ def move(slide, shape, edit):
 
 def modify(source, output, edits):
     prs = load(source)
+    widescreen.require_wide(prs)
     for edit in edits:
         if edit.text and equations.SPAN.search(edit.text):
             raise ValueError(

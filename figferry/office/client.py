@@ -13,7 +13,7 @@ from zipfile import ZipFile
 from PIL import Image
 from pptx import Presentation
 
-from .. import comparison, core, equations, review, slides
+from .. import comparison, core, equations, review, slides, widescreen
 from ..model import Scene
 from ..typography import normalized
 from .bridge import LIMIT, PORT, directory
@@ -105,6 +105,7 @@ def payload(
             if any(name.lower().endswith("vbaproject.bin") for name in archive.namelist()):
                 raise ValueError("Macro-enabled presentations are unsupported")
         deck = Presentation(BytesIO(data))
+        widescreen.require_wide(deck)
         if len(deck.slides) != 1:
             raise ValueError("Insert one slide at a time")
         if source is not None:
@@ -154,6 +155,7 @@ def _check_inserted(body, result, scene, folder):
         image = comparison.read_image(png)
         src = comparison.reference(folder, plan.reference)
         size = scene.width, scene.height
+        image = widescreen.Placement.fit(*size).artwork(image)
         local = {r.id: comparison.similarity(src, image, r.bounds, size) for r in plan.regions}
         minimum = review.LIMITS["reference"]
         whole = None

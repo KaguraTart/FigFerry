@@ -328,9 +328,15 @@ class Page(Spec):
 
 
 class Scene(Spec):
+    """Logical drawing coordinates. PPTX always fits this canvas on a fixed 16:9 slide."""
+
     intent: Literal["create", "recreate"] = "create"
-    width: Length = 960
-    height: Length = 540
+    width: Length = Field(
+        960, description="Logical drawing width, independent of the 960 pt PPTX slide width."
+    )
+    height: Length = Field(
+        540, description="Logical drawing height, independent of the 540 pt PPTX slide height."
+    )
     background: Color = "#FFFFFF"
     pages: list[Page] = Field(min_length=1, max_length=100)
     baseline: dict[Id, Design] | None = Field(None, min_length=1, max_length=100)

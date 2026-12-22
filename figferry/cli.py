@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, comparison, core, pipeline
+from . import __version__, comparison, core, pipeline, widescreen
 from .hosts import HOSTS, bundle, config
 from .lease import Control
 from .model import Edit, Scene, flow
@@ -239,6 +239,7 @@ def execute(args):
             "version": __version__,
             "python": sys.version.split()[0],
             "default_format": "pptx",
+            "pptx_template": widescreen.template(),
             "file_formats": ["pptx", "drawio"],
             "renderers": {n: find(n) for n in ("soffice", "drawio", "pdftoppm")},
             "powerpoint_equations": bool(find("pandoc")),

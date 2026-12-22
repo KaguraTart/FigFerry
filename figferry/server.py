@@ -11,7 +11,7 @@ from mcp.server.fastmcp import FastMCP, Image
 from mcp.types import CallToolResult, TextContent
 from pydantic import Field
 
-from . import __version__, comparison, core, pipeline, review
+from . import __version__, comparison, core, pipeline, review, widescreen
 from .lease import Control, home
 from .model import Edit, Scene, flow
 from .preview import find, font_status, preview
@@ -90,6 +90,8 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
         instructions=(
             f"Create one editable file per request. Configured default: {default_format}. "
             "Use PowerPoint PPTX unless configured or explicitly asked for draw.io or WPS (PPTX). "
+            "All PPTX slides are fixed at 960 by 540 pt (16:9). Design new figures on that canvas. "
+            "Keep source coordinates for reconstructions. The artwork is fitted and centered automatically. "
             "Keep scenes, previews and working files out of the output folder. "
             "For live drawing send scene directly to powerpoint_insert and do not create a file. "
             "Use measure_figure for coordinates and trace_figure for shared branches and projected solids. "
@@ -146,6 +148,7 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
             "version": __version__,
             "workspace": str(root),
             "default_format": default_format,
+            "pptx_template": widescreen.template(),
             "single_output": True,
             "review": {"limits": review.LIMITS, "max_repairs": pipeline.MAX_REPAIRS},
             "file_formats": ["pptx", "drawio"],
@@ -186,7 +189,7 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
     def trace_figure(
         reference: str, width: float | None = None, crop: list[int] | None = None
     ) -> dict[str, Any]:
-        """Trace candidate junctions, nonconnecting crossings, arrow tips, stacked layers and projected solids. Crops use original pixels. All output positions are global slide points. Check before binding."""
+        """Trace candidate junctions, nonconnecting crossings, arrow tips, stacked layers and projected solids. Crops use original pixels. Positions are global drawing points. Check before binding."""
         from .measure import measure
 
         safe(reference)
