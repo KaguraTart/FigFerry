@@ -46,12 +46,12 @@ def _fix_page(page, findings, canvas, rejected):
             e.reverse = plan.arrow_sites(e.id)[0] == e.target
             e.arrow = True
             changed.append((code, e.id))
-        elif code == "wrong_text":
+        elif code == "wrong_text" and keys[0] in by_id:
             n = by_id[keys[0]]
             if n.kind not in ("image", "path", "bar", "table"):
                 n.text = plan.texts[n.id]
                 changed.append((code, n.id))
-        elif code == "bounds_mismatch":
+        elif code == "bounds_mismatch" and keys[0] in by_id:
             n = by_id[keys[0]]
             if projection.restore_bounds(page, n, plan.bounds[n.id], canvas):
                 changed.append((code, n.id))

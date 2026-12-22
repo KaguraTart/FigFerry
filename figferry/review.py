@@ -59,8 +59,13 @@ def semantics(page):
         return
     nodes = {n.id: n for n in page.nodes}
     edges = {e.id: e for e in page.edges}
+    groups = {}
+    for n in page.nodes:
+        if n.group:
+            groups.setdefault(n.group, []).append(n)
     for key in sorted(
-        (plan.texts.keys() | plan.bounds.keys() | plan.rasters.keys()) - nodes.keys()
+        ((plan.texts.keys() | plan.bounds.keys()) - groups.keys() | plan.rasters.keys())
+        - nodes.keys()
     ):
         yield finding(
             "missing_node",
@@ -69,6 +74,20 @@ def semantics(page):
             "Restore this editable node.",
             "The named node exists.",
         )
+    # Group labels are transcribed in drawing order, including each non-empty child once.
+    # Individual child requirements remain independent of the group check.
+    for key, members in groups.items():
+        if key not in plan.texts:
+            continue
+        actual = "\n".join(filter(None, map(label, members)))
+        if actual != plan.texts[key]:
+            yield finding(
+                "wrong_text",
+                [key, *(n.id for n in members if label(n))],
+                f"Expected {plan.texts[key]!r}, found {actual!r}",
+                "Correct the component labels in source order.",
+                "Every line of group text matches the transcription.",
+            )
     for key, n in nodes.items():
         actual = label(n)
         if key in plan.texts and actual != plan.texts[key]:
@@ -79,7 +98,7 @@ def semantics(page):
                 "Restore the exact source text.",
                 "Text matches the design verbatim.",
             )
-        elif plan.reference and actual and key not in plan.texts:
+        elif plan.reference and actual and key not in plan.texts and n.group not in plan.texts:
             yield finding(
                 "unchecked_text",
                 [key],
@@ -263,7 +282,7 @@ def inside(box, n):
     return x <= n.x + n.w / 2 <= x + w and y <= n.y + n.h / 2 <= y + h
 
 
-def score(ids, issues, shapes, lines, expected, match):
+def score(ids, issues, shapes, lines, expected, match, frames=None):
     relevant = [i for i in issues if not i["objects"] or ids.intersection(i["objects"])]
     bad_shapes, bad_edges = set(), set()
     for item in relevant:
@@ -283,8 +302,10 @@ def score(ids, issues, shapes, lines, expected, match):
         ):
             bad_shapes.update(item["objects"])
     measured = ids & shapes.keys()
+    frames = shapes if frames is None else frames
     points = [
-        bounds_score(shapes[key], expected[key]) for key in sorted(measured & expected.keys())
+        bounds_score(frames[key], expected[key])
+        for key in sorted(ids & frames.keys() & expected.keys())
     ]
     layout_score = 1 - len(bad_shapes & measured) / len(measured) if measured else 1.0
     edges = ids & lines.keys()
@@ -356,7 +377,7 @@ def review_page(page, canvas, readback=(), original=None, rendered=None, region=
                 )
             )
     for key, box in boxes.items():
-        if key in shapes and bounds_score(shapes[key], box) < LIMITS["geometry"]:
+        if key in nodes and bounds_score(nodes[key], box) < LIMITS["geometry"]:
             issues.append(
                 finding(
                     "bounds_mismatch",
@@ -416,7 +437,8 @@ def review_page(page, canvas, readback=(), original=None, rendered=None, region=
         match = (
             comparison.similarity(original, rendered, box, canvas) if original is not None else None
         )
-        result = score(ids, issues, shapes, routes, boxes, match)
+        # A group has a measurable outer frame but is not an extra drawn shape.
+        result = score(ids, issues, shapes, routes, boxes, match, nodes)
         if "reference" in result["failed_thresholds"]:
             result["correction"] = (
                 "Compare the source and preview at the same scale. "
@@ -427,7 +449,9 @@ def review_page(page, canvas, readback=(), original=None, rendered=None, region=
     regions = []
     if plan:
         # Without a source position a missing object could belong to any region.
-        unlocated = (plan.texts.keys() | plan.rasters.keys()) - shapes.keys() - boxes.keys()
+        unlocated = (
+            (plan.texts.keys() - nodes.keys()) | (plan.rasters.keys() - shapes.keys())
+        ) - boxes.keys()
         expected_edges = {**plan.arrows, **plan.links}
         unlocated.update(
             key
@@ -438,6 +462,7 @@ def review_page(page, canvas, readback=(), original=None, rendered=None, region=
             if region and r.id != region:
                 continue
             keys = {key for key, n in nodes.items() if inside(r.bounds, n)}
+            keys.update(n.group for n in page.nodes if n.group in plan.texts and n.id in keys)
             keys.update(unlocated)
             keys.update(e.id for e in page.edges if e.source in keys or e.target in keys)
             keys.update(k for k, (a, b) in expected_edges.items() if a in keys or b in keys)
