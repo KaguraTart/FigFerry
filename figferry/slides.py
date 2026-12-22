@@ -15,7 +15,7 @@ from pptx.oxml.ns import qn
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Pt
 
-from . import FONT
+from . import FONT, equations
 from .assets import raster
 from .file_audit import arrow_info, elbow
 from .model import SITES, endpoints, ports
@@ -59,7 +59,7 @@ def fontify(font, size, color, bold):
         item.set("typeface", FONT)
 
 
-def label(frame, n, text, header=False):
+def label(frame, n, text, header=False, expressions=None):
     frame.clear()
     frame.auto_size = MSO_AUTO_SIZE.NONE
     # The scene fixes all line breaks. Never let a host split a formula or a variable.
@@ -72,9 +72,17 @@ def label(frame, n, text, header=False):
             n.align
         ]
         p.space_after = Pt(0)
-        run = p.add_run()
-        run.text = line
-        fontify(run.font, n.size, n.header_color if header else n.color, n.bold or header)
+        parts = equations.SPAN.split(line) if expressions else [line]
+        for j, part in enumerate(parts):
+            if not part and len(parts) > 1:
+                continue
+            run = p.add_run()
+            fontify(run.font, n.size, n.header_color if header else n.color, n.bold or header)
+            if j % 2:
+                equations.insert(p._p, part, expressions[part], run.font._element)
+                p._p.remove(run._r)
+            else:
+                run.text = part
 
 
 def freeform(shape, node):
@@ -109,7 +117,7 @@ def freeform(shape, node):
         path.append(OxmlElement("a:close"))
 
 
-def draw_node(shapes, n, folder):
+def draw_node(shapes, n, folder, expressions=None):
     pos = tuple(Pt(i) for i in [n.x, n.y, n.w, n.h])
     if n.kind == "table":
         shape = shapes.add_table(len(n.cells), len(n.cells[0]), *pos)
@@ -170,7 +178,7 @@ def draw_node(shapes, n, folder):
         if style is not None:
             shape._element.remove(style)
         if n.text:
-            label(shape.text_frame, n, n.text)
+            label(shape.text_frame, n, n.text, expressions=expressions)
     if n.rotation:
         shape.rotation = n.rotation
     shape.name = n.id
@@ -285,6 +293,7 @@ def _join_sections(cells):
 
 
 def serialize(scene, folder):
+    expressions = equations.compile_scene(scene)
     prs = Presentation()
     prs.slide_width = Pt(scene.width)
     prs.slide_height = Pt(scene.height)
@@ -305,7 +314,7 @@ def serialize(scene, folder):
                 groups[n.group] = slide.shapes.add_group_shape()
                 groups[n.group].name = n.group
             tree = groups[n.group].shapes if n.group else slide.shapes
-            shapes[n.id] = draw_node(tree, n, folder)
+            shapes[n.id] = draw_node(tree, n, folder, expressions)
         shapes.update(groups)
         terminals = shapes.copy()
         used = {key for edge in page.edges for key in (edge.source, edge.target)}
@@ -465,6 +474,7 @@ def inspect(path):
     prs = load(path)
     pages = []
     for slide in prs.slides:
+        equations.expose_math(slide._element)
         shapes = list(walk(slide.shapes))
         ids = {str(s.shape_id): s.name for s in shapes}
         vertical_sites = {}
@@ -532,9 +542,25 @@ def inspect(path):
                 kind = "image"
             elif s.has_text_frame:
                 obj["text"] = s.text
-                if s.text:
+                if s._element.find(".//" + equations.A14 + "m") is not None:
+                    obj["text"], obj["equations"] = equations.read(s._element)
+                    # PowerPoint chooses its own math typeface when saving an equation.
+                    # Report both sets and keep the ordinary text audit independent.
+                    for category, tag in (
+                        ("equation_fonts", equations.M + "r"),
+                        ("text_fonts", qn("a:r")),
+                    ):
+                        obj[category] = sorted(
+                            {
+                                font.get("typeface", "")
+                                for run in s._element.iter(tag)
+                                for face in ("a:latin", "a:ea", "a:cs")
+                                for font in run.iter(qn(face))
+                            }
+                        )
+                if obj["text"]:
                     obj.update(_text_style(s))
-                if s.text and s.rotation:
+                if obj["text"] and s.rotation:
                     obj["rotation"] = s.rotation
                 obj["fill"] = solid_color(s._element.spPr)
                 colors = {solid_color(r) for r in s._element.iter(qn("a:rPr"))}
@@ -586,6 +612,10 @@ def move(slide, shape, edit):
 def modify(source, output, edits):
     prs = load(source)
     for edit in edits:
+        if edit.text and equations.SPAN.search(edit.text):
+            raise ValueError(
+                "Use the PowerPoint equation editor or the source scene to insert math"
+            )
         pages = [s for s in prs.slides if page_key(s) == edit.page]
         if len(pages) != 1:
             raise ValueError("Missing or ambiguous page")
@@ -600,6 +630,12 @@ def modify(source, output, edits):
             continue
         if not shape.has_text_frame:
             raise ValueError("Choose a text shape")
+        if (edit.text is not None or edit.color) and shape._element.find(
+            ".//" + equations.A14 + "m"
+        ) is not None:
+            raise ValueError(
+                "Edit this formula in the PowerPoint equation editor or the source scene"
+            )
         if edit.x is not None or edit.y is not None:
             move(pages[0], shape, edit)
         if edit.fill:

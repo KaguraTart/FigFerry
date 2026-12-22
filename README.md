@@ -35,7 +35,8 @@ figferry复刻这张图[嵌入图片]
 
 ```text
 请用绘舟复刻我上传的参考图，画布宽高比与原图一致。
-先用 design_figure 按原图记录每区的文字、公式和箭头方向，再逐区绘制。
+先用 measure_figure 测出框、文字和线段的位置，再用 design_figure 记录各区的原文和箭头方向。
+提取每个变量和公式，排成可用 PowerPoint 公式编辑器修改的原生公式，逐个核对上下标。
 每区用 audit_figure 和预览对照原图，失败时用 correct_figure 修正并复审。
 所有区域通过后再核对全图。重点检查反向箭头、连线穿字、漏字和换行。
 文字全部使用微软雅黑，框、表格和连接线都能单独编辑。把连接线两端绑定到图形。
@@ -44,6 +45,12 @@ figferry复刻这张图[嵌入图片]
 ```
 
 复刻时，文字错误、箭头反向或连线穿字都会阻止交付。每个区域和全图的几何布局及连接线清晰度均须达到 95%，与原图的视觉对应度须达到 90%。[查看评分方法、绘图指令和命令行用法](figferry/skills/figferry/references/review.md)。
+
+### 复刻包含公式的图
+
+在文字中用 `$...$` 标出公式，例如 `速度 $v_i=d_i/t$`。绘舟调用本机 [Pandoc](https://pandoc.org/installing.html) 写入 Office Math。双击公式即可编辑，正文使用微软雅黑。运行 `figferry doctor` 可查看 `powerpoint_equations`。若桌面智能体找不到 Pandoc，可用环境变量 `FIGFERRY_PANDOC` 指定可执行文件路径。
+
+测量支持本地 OCR。在 Mac 上优先使用带 Swift 工具链的系统视觉识别，其他平台可安装 Tesseract 和相应语言包。缺少 OCR 时仍可检测图框和线段。局部测量示例为 `figferry measure source.png --crop '[40,60,300,180]'`，输入原图像素，返回全页坐标。用 `panels` 核对被连线穿过的分区边界，用 `alignment` 查找文字偏移，用 `line_evidence` 核对缺失的长线和偏离原图的连线。自动修正会重新渲染，仍需对照原图检查箭头去向。
 
 ### 从文字创作一张技术路线图
 

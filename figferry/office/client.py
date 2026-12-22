@@ -13,7 +13,7 @@ from zipfile import ZipFile
 from PIL import Image
 from pptx import Presentation
 
-from .. import comparison, core, review, slides
+from .. import comparison, core, equations, review, slides
 from ..model import Scene
 from ..typography import normalized
 from .bridge import LIMIT, PORT, directory
@@ -123,6 +123,10 @@ def payload(
     if action == "edit":
         if not shape_id or not text or len(text) > 4000 or any(x in text for x in "\n\r\t"):
             raise ValueError("Specify a shape id and a single plain line")
+        if equations.SPAN.search(text):
+            raise ValueError(
+                "Use the PowerPoint equation editor or insert a scene with native equations"
+            )
         body.update(id=shape_id, text=text)
     if action == "preview":
         if not 256 <= width <= 4096:

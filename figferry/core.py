@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Literal, get_args
 
-from . import FONT, diagrams, file_audit, slides
+from . import FONT, diagrams, equations, file_audit, slides
 from .model import Edit, Scene
 
 
@@ -56,7 +56,12 @@ def audit(data):
             ):
                 issue("warning", "outside_page", key)
             if cell.get("text") or cell.get("cells"):
-                if set(cell.get("fonts", [])) != {FONT}:
+                fonts = set(cell.get("text_fonts", cell.get("fonts", [])))
+                math_only = (
+                    cell.get("equations")
+                    and not equations.SPAN.sub("", cell.get("text", "")).strip()
+                )
+                if fonts != {FONT} and (fonts or not math_only):
                     issue("warning", "verify_font", key)
                 if cell.get("text") and not cell.get("nested"):
                     labels.append((key, x, y, w, h))
@@ -120,6 +125,10 @@ def verify(scene, data):
         for n in p.nodes:
             if n.id not in items or (n.text and items[n.id].get("text") != n.text):
                 raise ValueError(f"Node failed readback: {n.id}")
+            if str(data.get("path", "")).lower().endswith(".pptx") and equations.SPAN.findall(
+                n.text
+            ) != items[n.id].get("equations", []):
+                raise ValueError(f"Equation failed readback: {n.id}")
         for e in p.edges:
             if e.id not in items or any(
                 items[e.id].get(k) != getattr(e, k) for k in ("source", "target")

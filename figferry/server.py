@@ -92,6 +92,8 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
             "Use PowerPoint PPTX unless configured or explicitly asked for draw.io or WPS (PPTX). "
             "Keep scenes, previews and working files out of the output folder. "
             "For live drawing send scene directly to powerpoint_insert and do not create a file. "
+            "Measure source coordinates with measure_figure. For PPTX, place verified formulas "
+            "as inline $LaTeX$ in shape text for native Office Math. Keep prose outside the delimiters. "
             "For reconstruction, call design_figure, set scene.intent=recreate and transcribe "
             "each page.review (reference, regions, texts, arrows, "
             "bounds) from the original before drawing. Use audit_figure per region, correct_figure "
@@ -148,6 +150,7 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
             "file_formats": ["pptx", "drawio"],
             "impress_configured": bool(pipe),
             "powerpoint_enabled": powerpoint,
+            "powerpoint_equations": bool(find("pandoc")),
             "font": font_status(),
             "renderers": {k: find(k) for k in ("drawio", "soffice", "pdftoppm")},
             "control": controller.action(),
@@ -164,6 +167,19 @@ def build(workspace, controller, pipe=None, document=None, powerpoint=False, def
     def diagram_schema() -> dict[str, Any]:
         """Return the scene schema. Geometry in points. Stable IDs are unique within each page."""
         return Scene.model_json_schema()
+
+    @mcp.tool()
+    def measure_figure(
+        reference: str,
+        width: float | None = None,
+        crop: list[int] | None = None,
+        ocr: Literal["auto", "vision", "tesseract", "none"] = "auto",
+    ) -> dict[str, Any]:
+        """Measure the original locally. Get shape boxes, colors, OCR text and math candidates and line segments in global points. Supply a source pixel crop [x,y,w,h] to inspect one area. Verify candidates before design."""
+        from .measure import measure
+
+        safe(reference)
+        return measure(root, reference, width=width, crop=crop, ocr=ocr)
 
     @mcp.tool()
     def design_figure(

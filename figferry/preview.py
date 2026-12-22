@@ -107,6 +107,9 @@ def preview(source, output, page=1):
         png = folder / "preview.png"
         fonts = font_status()
         if source.suffix.lower() == ".pptx":
+            from .math_preview import compatible
+
+            source, math_count = compatible(source, folder)
             renderer = "soffice"
             if not find(renderer):
                 raise RuntimeError("Install LibreOffice or set FIGFERRY_SOFFICE")
@@ -125,6 +128,9 @@ def preview(source, output, page=1):
             if not pdf.is_file():
                 raise RuntimeError("LibreOffice did not create a PDF")
             convert(pdf, png, page)
+            if math_count:
+                renderer = "soffice+math-preview"
+                fonts["equation_preview_count"] = math_count
             fonts.update(pdf_fonts(pdf))
         else:
             renderer = "drawio"

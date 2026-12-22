@@ -18,6 +18,11 @@ def main():
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("doctor")
     sub.add_parser("schema")
+    p = sub.add_parser("measure", help="Detect local shape, label and line coordinates")
+    p.add_argument("reference", type=Path)
+    p.add_argument("--width", type=float)
+    p.add_argument("--crop", type=json.loads, help="Source pixel [x,y,width,height]")
+    p.add_argument("--ocr", choices=("auto", "vision", "tesseract", "none"), default="auto")
     p = sub.add_parser(
         "design", help="Measure the source image and convert named pixel regions to points"
     )
@@ -149,6 +154,16 @@ def main():
 
 def execute(args):
     task = args.action
+    if task == "measure":
+        from .measure import measure
+
+        return measure(
+            args.reference.parent,
+            args.reference.name,
+            width=args.width,
+            crop=args.crop,
+            ocr=args.ocr,
+        )
     if task == "design":
         return comparison.design(
             args.reference.parent, args.reference.name, args.regions, args.width
@@ -219,6 +234,7 @@ def execute(args):
             "default_format": "pptx",
             "file_formats": ["pptx", "drawio"],
             "renderers": {n: find(n) for n in ("soffice", "drawio", "pdftoppm")},
+            "powerpoint_equations": bool(find("pandoc")),
             "font": font_status(),
         }
     if task == "inspect":

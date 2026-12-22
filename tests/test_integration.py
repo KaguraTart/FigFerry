@@ -20,6 +20,7 @@ def test_opt_in(tmp_path, monkeypatch):
             "status",
             "control",
             "diagram_schema",
+            "measure_figure",
             "design_figure",
             "audit_figure",
             "correct_figure",

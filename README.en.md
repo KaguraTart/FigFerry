@@ -36,7 +36,8 @@ Use FigFerry to recreate this image. [Attach the image]
 
 ```text
 Use FigFerry to recreate the attached image at its original aspect ratio.
-Start with design_figure. Record each region's original labels, formulas and arrow directions.
+Use measure_figure to locate frames, labels and lines, then design_figure to record the source.
+Extract each variable and formula as native PowerPoint math. Verify superscripts and subscripts.
 Use audit_figure and compare each preview to the source. Use correct_figure and recheck
 any region that fails. Once all regions pass, check the full page again.
 Use Microsoft YaHei for all text. Keep boxes, tables and connectors editable.
@@ -46,6 +47,12 @@ Deliver a single file named Reference.pptx.
 ```
 
 Incorrect text, reversed arrows and connectors running through labels block delivery. Each region and the whole figure must score at least 95% for geometry and connector clarity and 90% for visual correspondence. The [review guide](figferry/skills/figferry/references/review.md) includes the scoring rules and command examples.
+
+### Recreate a diagram with equations
+
+Mark equations with `$...$` in labels, for example `Speed $v_i=d_i/t$`. FigFerry uses local [Pandoc](https://pandoc.org/installing.html) to write Office Math. Double-click an equation to edit it. Ordinary labels use Microsoft YaHei. Check `powerpoint_equations` in `figferry doctor`. Set `FIGFERRY_PANDOC` to the executable path if a desktop agent cannot locate Pandoc.
+
+Local OCR uses Vision with Swift on Mac or Tesseract with the relevant language packs. Frame and segment measurements also work without OCR. Run `figferry measure source.png --crop '[40,60,300,180]'` to measure a crop in source pixels and get global slide coordinates. Check `panels` for boundaries crossed by connectors. Review `alignment` for shifted labels and `line_evidence` for missing strokes and misplaced connectors. Automatic corrections trigger a fresh render. Compare arrowheads to the original.
 
 ### Design a research workflow from text
 

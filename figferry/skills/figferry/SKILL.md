@@ -9,6 +9,10 @@ description: 使用绘舟 FigFerry 分区复刻、审查、修正或创作科研
 
 ## 复刻先走四阶段
 
+复刻先用 `measure_figure` 提取候选框、颜色、线段、文字墨迹范围与公式候选。用 `ink` 和 `font_size_hint` 估算字号。按原图全局坐标作图，局部用 `crop=[x,y,w,h]`。结合原图逐个确认下标、运算符、箭头尖端和版面边界。识别遗漏必须补录。只在确实测得位置的对象上填写目标框。检查 `alignment` 给出的位移和字号建议。在 `line_evidence` 中用 `source_gaps` 找漏画的长线段，用 `unsupported_legs` 核对绕行线路，逐个修正拐点。命令行等价入口为 `figferry measure source.png`。
+
+PowerPoint 的公式、单独变量、上下标和组合符号使用原生公式编辑器。把每段公式写为 `$LaTeX$` 放在形状的 `text` 及对应 `review.texts` 中，中文保留在公式外，例如 `速度 $v_i$`。先看 status.powerpoint_equations，缺少 Pandoc 时解决依赖，不能用文本外观或截图替代公式。交付前回读 `equations` 并复核数学含义。
+
 读取 [复刻与验收](references/review.md) 和 [对象格式](references/scene.md)。收到“绘舟复刻”这样的简短指令也要执行完整流程。没有发现 MCP 工具时先核对安装版本，使用同一版绘舟的命令行，保留相同的验收步骤。
 
 1. **设计**。只根据用户给的原图调用 `design_figure`。先独立记录每区的文字、公式变量、箭头起止对象和位置，再动手画。设置场景 `intent="recreate"`，每页保留独立的 `review`。禁止拿生成的对象或输出预览反填原图清单。

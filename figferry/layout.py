@@ -66,19 +66,44 @@ def _spacing(line):
     return 0.25 * sum(a != b for a, b in pairwise(runs))
 
 
+@lru_cache(maxsize=512)
+def _formula_size(tex):
+    import ziamath
+
+    w, h = ziamath.Latex(tex, size=64, inline=True, margin=0).getsize()
+    return w / 64, h / 64
+
+
 def _measure(text, bold):
     lines = (
         text.replace("\r\n", "\n").replace("\r", "\n").replace("\v", "\n").expandtabs(4).split("\n")
     )
     font = _font(bold)
+    if "$" in text:
+        from .equations import SPAN, compact
+
+        if SPAN.search(text):
+            try:
+                widths, heights = [], []
+                for line in lines:
+                    parts = [
+                        _formula_size(item) if i % 2 else _required(_measure(item, bold))
+                        for i, item in enumerate(SPAN.split(line))
+                        if item
+                    ]
+                    widths.append(sum(w for w, _ in parts))
+                    heights.append(max([1.0] + [h for _, h in parts]))
+                return widths, 1.32, "YaHei + math", heights
+            except ImportError:
+                lines = [compact(line) for line in lines]
     if font:
         try:
             widths = [font.getlength(line) / EM + _spacing(line) for line in lines]
-            return widths, sum(font.getmetrics()) / EM, "YaHei"
+            return widths, sum(font.getmetrics()) / EM, "YaHei", [1.0] * len(widths)
         except (ValueError, UnicodeError, OSError):
             pass
     widths = [sum(_advance(c, bold) for c in line) + _spacing(line) for line in lines]
-    return widths, 1.32, "estimated"
+    return widths, 1.32, "estimated", [1.0] * len(widths)
 
 
 def _frames(n):
@@ -101,8 +126,8 @@ def _frames(n):
 
 
 def _required(metrics):
-    widths, spacing, _ = metrics
-    return max(widths), 1 + (len(widths) - 1) * spacing
+    widths, spacing, _, heights = metrics
+    return max(widths), sum(heights) + (len(widths) - 1) * (spacing - 1)
 
 
 def text_size(text: str, size: float, bold: bool = False) -> tuple[float, float]:
@@ -141,19 +166,22 @@ class _Label:
 
 def _labels(n, x, y, w, h, metrics):
     """One oriented box per line. Empty margins on separate labels can overlap."""
-    widths, spacing, _ = metrics
+    widths, spacing, _, heights = metrics
     anchor = {"left": 0, "center": 0.5, "right": 1}[n.align]
     cx, cy = n.x + n.w / 2, n.y + n.h / 2
     angle = math.radians(n.rotation)
     c, s = math.cos(angle), math.sin(angle)
+    cursor = -_required(metrics)[1] / 2
     for i, em_width in enumerate(widths):
+        line_center = cursor + heights[i] / 2
+        cursor += heights[i] + spacing - 1
         if not em_width:
             continue
         width = em_width * n.size
         dx = x + anchor * (w - width) + width / 2 - cx
-        dy = y + h / 2 + (i - (len(widths) - 1) / 2) * spacing * n.size - cy
+        dy = y + h / 2 + line_center * n.size - cy
         mx, my = cx + c * dx - s * dy, cy + s * dx + c * dy
-        axes = ((c, s, width / 2), (-s, c, n.size / 2))
+        axes = ((c, s, width / 2), (-s, c, heights[i] * n.size / 2))
         rx = sum(abs(a) * half for a, _, half in axes)
         ry = sum(abs(b) * half for _, b, half in axes)
         yield _Label(n.id, (mx, my), (mx - rx, my - ry), (mx + rx, my + ry), axes)

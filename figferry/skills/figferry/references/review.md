@@ -42,6 +42,12 @@
 
 ## Scoring and evidence
 
+For each source crop, keep the original page origin. `measure_figure` returns all boxes in slide points. Use `ink` and `font_size_hint` for lettering. Inspect the image for missed glyphs and scripts before freezing the independent text inventory. Long dashed runs often go beyond a region.
+
+Read `alignment` and `line_evidence` after a failed comparison. `source_gaps` locates long source strokes absent from the preview. `unsupported_legs` gives connector IDs and rendered segments with little source support. Check whether each stroke belongs to a frame or a connector. Follow the arrowheads when revising waypoints. These hints never change the score. After correcting a region, check its neighbors and any cross-region routes.
+
+For PowerPoint, keep math in `$...$` inside shape text. Verify the returned `equations` against the original before export. The temporary LibreOffice preview uses a local math renderer when required. Confirm final line breaks and math spacing in PowerPoint.
+
 Start with `design_figure`. Use source pixels for named regions and points for the scene. Set the root `intent` to `recreate`. Transcribe each page’s `review.texts`, directed `arrows` and landmark `bounds` from the original before drawing. Check each region with `audit_figure`, inspect the preview and call `correct_figure` when needed. Reuse its revised scene. Omit the region for a fresh whole-figure review. Use the same target format throughout.
 
 | Check | Required evidence |

@@ -1,5 +1,7 @@
 # Scene input
 
+For editable PowerPoint math, use inline TeX in the text of an ordinary shape, including a text box. In JSON, write `"text": "Rate $v_i=\\frac{d_i}{t}$"` and use exactly the same string in `review.texts`. This requires local Pandoc. A single label may mix text and several equations. A formula in a table needs its own shape. Inspect the returned `equations` to check that each expression survived as Office Math. Use PowerPoint's equation editor for subsequent changes. The draw.io backend retains the text notation.
+
 Coordinates are points. The origin is the top left. IDs are unique within a page. Edge references are page-local. Use a separate text object for chart captions or edge labels.
 
 For a reconstruction, keep the complete scene returned by correction. Its `baseline` maps each page ID to the original review. You can also supply that mapping with the first draft. Later passes check the source, region bounds, labels, arrow endpoints, raster notes and target frames against this record. Add newly observed details without replacing existing entries. For a new transcription, start a fresh design from the reference.

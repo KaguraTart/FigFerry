@@ -4,7 +4,7 @@ import hashlib
 import tempfile
 from pathlib import Path
 
-from . import channels, comparison, core, layout, review, routing
+from . import channels, comparison, core, layout, registration, review, routing
 from .model import Scene, endpoints
 
 MAX_REPAIRS = 3
@@ -119,12 +119,33 @@ def _draw_and_review(scene, path, folder, sources, region, capture=None):
                 render_info = {"renderer": meta["renderer"], "preview_sha256": core.digest(png)}
         readback = [i for i in data["issues"] if i["object"].split("/", 1)[0] == p.id]
         result = review.review_page(p, (scene.width, scene.height), readback, src, image, region)
+        if src is not None and image is not None and not result["passed"]:
+            result["alignment"] = registration.suggest(
+                p, (scene.width, scene.height), src, image, region
+            )
+            result["line_evidence"] = registration.line_evidence(
+                p, (scene.width, scene.height), src, image, region
+            )
         pages.append({**result, **render_info})
     return data, pages
 
 
-def _regression(previous, pages):
+def _regression(previous, pages, changes):
     for old, new in zip(previous, pages):
+        aligned = any(
+            c["operation"] in ("align_label", "align_route", "align_panel")
+            and c["page"] == old["page"]
+            for c in changes
+        )
+        if aligned:
+            before = [r["scores"]["reference"] for r in old["regions"]]
+            after = [r["scores"]["reference"] for r in new["regions"]]
+            if (
+                sum(after) <= sum(before)
+                or any(a > b + 0.005 for a, b in zip(before, after))
+                or len(new["findings"]) > len(old["findings"])
+            ):
+                return True
         for a, b in zip(old["regions"], new["regions"]):
             if a["passed"] and not b["passed"]:
                 return True
@@ -154,7 +175,7 @@ def evaluate(scene, path, folder, *, repair=False, region=None, capture=None):
     rejected = {}
     for attempt in range(MAX_REPAIRS + 1):
         data, pages = _draw_and_review(current, path, folder, sources, region, capture)
-        if previous and _regression(previous[1], pages):
+        if previous and _regression(previous[1], pages, history[-1]["changes"]):
             current, _ = previous
             data, pages = _draw_and_review(current, path, folder, sources, region)
             history[-1]["rolled_back"] = True
@@ -165,9 +186,17 @@ def evaluate(scene, path, folder, *, repair=False, region=None, capture=None):
         changes = []
         for p, result in zip(candidate.pages, pages):
             if not result["passed"]:
-                changes.extend(
-                    _fix_page(p, result["findings"], (scene.width, scene.height), rejected)
-                )
+                fixed = _fix_page(p, result["findings"], (scene.width, scene.height), rejected)
+                if not fixed and not result["findings"]:
+                    canvas = (scene.width, scene.height)
+                    if result.get("alignment"):
+                        fixed = registration.align(p, canvas, result["alignment"])
+                    if result.get("line_evidence"):
+                        fixed.extend(
+                            registration.align_panels(p, result["line_evidence"].get("panels", []))
+                        )
+                        fixed.extend(registration.align_routes(p, canvas, result["line_evidence"]))
+                changes.extend(fixed)
         if not changes:
             break
         checked = Scene.model_validate(candidate.model_dump())
