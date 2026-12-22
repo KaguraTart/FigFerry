@@ -52,6 +52,7 @@ class Node(Spec):
     cells: list[list[str]] | None = None
     values: dict[str, float] | None = None
     image: str | None = None
+    image_insets: tuple[float, float, float, float] | None = None
     reason: str | None = None
     points: list[tuple[float, float]] | None = Field(None, min_length=2, max_length=4096)
     dashed: bool = False
@@ -85,6 +86,19 @@ class Node(Spec):
                 raise ValueError(f"{self.id} needs nonnegative bar data and a positive maximum")
         if self.kind == "image" and (not self.image or len((self.reason or "").strip()) < 8):
             raise ValueError("Use an image only for one irreducible local crop. Explain why.")
+        if self.image_insets is not None:
+            lft, top, right, bottom = self.image_insets
+            if (
+                self.kind != "image"
+                or self.group
+                or self.rotation
+                or min(self.image_insets) < 0
+                or lft + right >= self.w
+                or top + bottom >= self.h
+            ):
+                raise ValueError(
+                    "Image insets require a visible crop in a top-level unrotated frame"
+                )
         if self.kind in ("bar", "table", "image") and self.text:
             raise ValueError("Use separate editable labels for data and image nodes")
         for field, kind in [
@@ -115,12 +129,15 @@ class Edge(Spec):
     turn: bool = False
     via: tuple[float, float] | None = None
     waypoints: list[tuple[float, float]] | None = Field(None, min_length=1, max_length=32)
+    gap_at: list[Id] = Field(default_factory=list, max_length=32)
     reverse: bool = False
     head_size: Literal["sm", "med", "lg"] = "med"
     under: Id | None = None
 
     @model_validator(mode="after")
     def routing(self):
+        if len(set(self.gap_at)) != len(self.gap_at) or self.id in self.gap_at:
+            raise ValueError("Each gap must identify a distinct other connector")
         if sum([self.bend, self.turn, self.via is not None, self.waypoints is not None]) > 1:
             raise ValueError("Choose a single connector route")
         if (self.start_at is not None and not self.start) or (
@@ -284,7 +301,15 @@ class Page(Spec):
         if max(names.values()) > 1 or groups.intersection(names):
             raise ValueError(f"Repeated object ID on {self.id}")
         nodes = endpoints(self)
+        wires = {edge.id: edge for edge in self.edges}
         for edge in self.edges:
+            for other in edge.gap_at:
+                if other not in wires or edge.id in wires[other].gap_at:
+                    raise ValueError(
+                        "A crossing must have one continuous connector and one interrupted connector"
+                    )
+                if {edge.source, edge.target} & {wires[other].source, wires[other].target}:
+                    raise ValueError("Use a junction for connected branches")
             if edge.source not in nodes or edge.target not in nodes or edge.source == edge.target:
                 raise ValueError(f"Invalid endpoint on {self.id}/{edge.id}")
             for key, at in ((edge.source, edge.start_at), (edge.target, edge.end_at)):

@@ -34,6 +34,8 @@
 
 ## 做完一个区域就检查
 
+自动修正只在原图清单已核对独立端点且至少一条线为虚线或具有显式折点时尝试留出交叉间隙。放大检查穿越位置，核对原生连接线两端与箭头。若裁剪比测量外框更紧，核对内图位置、原有比例和外框端口。保留原始清单。
+
 用 `audit_figure` 传入场景和 `region`。局部检查时保留整页上下文。检查 `regions` 中相应区域的 `passed`、`errors`、`scores` 与 `failed_thresholds`。查找 `findings` 中对应的编号，按 `objects` 定位，阅读证据、建议和下次验收条件。用 `render_preview` 请求内联图片，把当前区域与原图同一区域放到相同尺度核对。检查文字、层级、遮挡、回路、裁剪边缘和科学含义。分区审查支持单页场景。
 
 使用 `correct_figure` 处理可确定的错误。它每轮重新绘制、回读和审查，优先保持绑定关系，最多自动修正三轮。使用结果中的 `scene` 更新草稿。无法自动修正时，针对剩余缺陷修改对象，扩大无法安全缩小的文本框，给交叉回路留独立通道，或拆分复合图片。修正后重新检查相邻区域和跨区箭头。不要重复提交相同的失败草稿。
@@ -41,6 +43,8 @@
 当全部区域完成，省略 `region` 调用 `audit_figure`，逐页检查 `whole.passed`。局部失败时 `whole` 为空。再次核对完整预览，再调用一次 `create_figure` 或 `powerpoint_insert`。实时插页后还要读 `live_review`，已插入但复核失败时检查当前页，避免重复插入。保持微软雅黑，只交付用户选定的一种格式。
 
 ## Scoring and evidence
+
+For confirmed independent routes in the source inventory, correction may insert a physical gap when at least one route is dashed or has explicit waypoints. Zoom in and check both bindings, arrow direction and clearance. A missing or crowded crossing produces `connector_gap_unavailable`. If a crop is tighter than its measured bounds, check both the original content position and its outer frame. Keep the source inventory unchanged.
 
 Where the two terminals line up with known sites, a path may contain an `edge` ready to check against the source. Its endpoint IDs refer to `topology.nodes`, `topology.junctions` or a solid group. Verify each candidate independently, including arrow direction and omissions. IDs are local to each trace call. Reconcile IDs across crops before merging.
 

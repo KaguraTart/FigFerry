@@ -3,7 +3,7 @@
 from itertools import pairwise
 from math import dist
 
-from . import comparison, layout, routing
+from . import comparison, crossovers, layout, routing
 from .model import endpoints
 
 LIMITS = {"geometry": 0.95, "connectors": 0.95, "reference": 0.90}
@@ -201,9 +201,21 @@ def connections(page, nodes, routes):
     work = 0
     seen = []
     runs = {}
+    intervals = crossovers.plan(page, routes)
+    strokes = {}
     panel_ids = routing.panels(page)
     for e in page.edges:
         path = routes[e.id]
+        gaps = intervals.get(e.id, ())
+        for other_id in sorted(set(e.gap_at) - {gap.other for gap in gaps}):
+            yield finding(
+                "connector_gap_unavailable",
+                [e.id, other_id],
+                "The intersection is missing, crowded, diagonal or too close to a tip.",
+                "Recheck the two paths and remove stale gap requests before rerouting.",
+                "Both native segments have space to land outside the crossing.",
+            )
+        strokes[e.id] = list(crossovers.visible(path, gaps))
         runs[e.id] = list(routing.straight_runs(path))
         work += len(page.nodes) + len(seen)
         if work > 4_000_000:
@@ -256,8 +268,8 @@ def connections(page, nodes, routes):
             hit = next(
                 (
                     p
-                    for a, b in pairwise(path)
-                    for c, d in pairwise(routes[other.id])
+                    for a, b in strokes[e.id]
+                    for c, d in strokes[other.id]
                     if (p := routing.crossing(a, b, c, d))
                 ),
                 None,

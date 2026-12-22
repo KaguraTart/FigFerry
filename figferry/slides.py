@@ -15,9 +15,9 @@ from pptx.oxml.ns import qn
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Pt
 
-from . import FONT, equations
+from . import FONT, crossovers, equations, projection
 from .assets import raster
-from .file_audit import arrow_info, elbow
+from .file_audit import arrow_info, elbow, join_sections
 from .model import SITES, endpoints, ports
 from .routing import route
 
@@ -266,48 +266,6 @@ def _sections(page, slide, terminals, nodes):
         )
 
 
-def _join_sections(cells):
-    """Recover each logical edge solely from the stored connections and their paths."""
-    index = {item["id"]: item for item in cells}
-    hidden = set()
-    for edge in cells:
-        if edge["kind"] != "edge" or ":" in edge["id"]:
-            continue
-        key = edge["id"]
-        if f"leg:0:{key}" not in index:
-            continue
-        route = []
-        source = None
-        first = index[f"leg:0:{key}"]
-        count = 0
-        while (leg := index.get(f"leg:{count}:{key}")) is not None:
-            tag = f"joint:{count}:{key}"
-            if (
-                tag not in index
-                or index[tag]["kind"] != "node"
-                or leg.get("target") != tag
-                or not leg.get("source")
-                or (source and leg["source"] != source)
-                or leg.get("direction") not in (("none", "reverse") if count == 0 else ("none",))
-                or len(leg.get("route", [])) != 2
-                or (route and math.dist(route[-1], leg["route"][0]) > 0.01)
-            ):
-                raise ValueError(f"Broken connector section: {key}/{count}")
-            route.extend(leg["route"][1:] if route else leg["route"])
-            hidden.update((tag, leg["id"]))
-            source = tag
-            count += 1
-        if (
-            edge["source"] != source
-            or len(edge["route"]) != 2
-            or math.dist(route[-1], edge["route"][0]) > 0.01
-        ):
-            raise ValueError(f"Disconnected final section: {key}")
-        edge.update(arrow_info(first["reverse"], edge["arrow"]))
-        edge.update(source=first["source"], route=[*route, edge["route"][-1]], sections=count + 1)
-    return [item for item in cells if item["id"] not in hidden]
-
-
 def serialize(scene, folder):
     expressions = equations.compile_scene(scene)
     prs = Presentation()
@@ -318,7 +276,8 @@ def serialize(scene, folder):
     prs.core_properties.author = ""
     prs.core_properties.last_modified_by = ""
     prs.core_properties.comments = ""
-    for page in scene.pages:
+    for original in scene.pages:
+        page = crossovers.expand(projection.image_frames(original))
         slide = prs.slides.add_slide(prs.slide_layouts[6])
         slide.name = page.id
         paint(slide.background.fill, scene.background)
@@ -345,7 +304,7 @@ def serialize(scene, folder):
 
         sites = {e.id: ports(nodes[e.source], nodes[e.target], e) for e in page.edges}
         for e in _sections(page, slide, terminals, nodes):
-            first, last = sites[e.id.split(":")[-1]]
+            first, last = sites[e.id] if e.id in sites else sites[e.id.split(":")[-1]]
             a = first if e.source in nodes else "top"
             b = last if e.target in nodes else "top"
             line = slide.shapes.add_connector(
@@ -602,7 +561,7 @@ def inspect(path):
                     )
             obj["kind"] = kind
             cells.append(obj)
-        pages.append({"id": page_key(slide), "items": _join_sections(cells)})
+        pages.append({"id": page_key(slide), "items": join_sections(cells)})
     return {"width": prs.slide_width.pt, "height": prs.slide_height.pt, "pages": pages}
 
 

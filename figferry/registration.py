@@ -112,7 +112,7 @@ def suggest(page, canvas, source, preview, region=None):
         if (
             not n.text.strip()
             or n.rotation
-            or n.group
+            or (n.group and n.group not in page.review.bounds)
             or (portion and not review.inside(portion, n))
         ):
             continue
@@ -135,7 +135,11 @@ def suggest(page, canvas, source, preview, region=None):
         if not match:
             continue
         corr, dx, dy, scale = match
-        movable = n.id not in pinned and n.kind == "text" and not (n.fill or n.stroke)
+        # A measured group can supply evidence for font scale. Keep all of
+        # its child boxes anchored to preserve the frame and connector sites.
+        movable = (
+            not n.group and n.id not in pinned and n.kind == "text" and not (n.fill or n.stroke)
+        )
         hints.append(
             {
                 "id": n.id,
@@ -177,10 +181,10 @@ def align(page, canvas, hints):
                 anchors[n.align] - 0.5
             )
 
-        if hint["movable"]:
+        if hint["movable"] and not n.group:
             n.x += dx - shift(n.align)
             n.y += dy
-        elif n.kind == "text" and "\n" not in n.text and abs(dy) < n.size * 0.35:
+        elif not n.group and n.kind == "text" and "\n" not in n.text and abs(dy) < n.size * 0.35:
             closest = min(anchors, key=lambda key: abs(shift(key) - dx))
             if abs(shift(closest) - dx) + 1 < abs(shift(n.align) - dx):
                 n.align = closest

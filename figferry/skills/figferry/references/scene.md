@@ -28,6 +28,10 @@ Preserve order from back to front. Edges go above nodes unless under names a top
 
 For a complex return path, set `waypoints` to the ordered list of absolute interior corners in points. Omit the two terminal sites. This mode is exclusive with bend, turn and via. It also works for aligned terminals. PowerPoint uses bound native segments joined at movable transparent ports. draw.io uses one edge with waypoints. Keep the whole edge including its arrow in the source inventory. Use the corrected scene when the router finds clearer channels.
 
+Use `"gap_at":["return"]` on one edge when an independent edge named `return` passes through its measured route. The interrupted edge consists of bound native segments with a small open interval. This requires nearly perpendicular straight or waypoint legs, with space around tips and nearby lines. Use a junction for a fork. After moving objects, review the crossings again. Native anchors stay in place until the scene is rebuilt.
+
+An unrotated top-level image can keep its measured outer frame while excluding a nearby label or arrow from its crop. Set `"image_insets":[4,2,0,0]` for a crop starting 4 pt from the left and 2 pt from the top, flush with the right and bottom. Insets are nonnegative and must leave visible contents. The image and frame move as a group. Connect edges to its original ID.
+
 A shape accepts opacity between zero and one for its fill and rotation in degrees. For native tables, header_color controls the header lettering and grid_color sets the cell borders.
 
 When an arrow in the original inventory starts upstream of a fork, keep its logical endpoints. For example, use `"arrows":{"e":["A","B"]},"links":{"root":["A","j1"],"branch":["j1","j2"]},"via_links":{"e":["root","branch"]}` in the review. Bind the final arrow `e` from `j2` to `B` and include both plain links as edges. The reviewer checks every named link in order and requires intermediate nodes to be actual junctions. Multiple arrows may share the same trunk. Omit `via_links` for directly bound arrows.

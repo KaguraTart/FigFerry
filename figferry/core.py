@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Literal, get_args
 
-from . import FONT, diagrams, equations, file_audit, slides
+from . import FONT, crossovers, diagrams, equations, file_audit, slides
 from .model import Edit, Scene, endpoints
 from .routing import route
 
@@ -126,19 +126,55 @@ def verify(scene, data):
         for n in p.nodes:
             if n.id not in items or (n.text and items[n.id].get("text") != n.text):
                 raise ValueError(f"Node failed readback: {n.id}")
+            if n.image_insets:
+                parent = items[n.id]
+                child = items.get("crop:" + n.id, {})
+                if (
+                    parent["kind"] != "group"
+                    or child.get("parent") != n.id
+                    or child.get("kind") != "image"
+                ):
+                    raise ValueError(f"Missing framed crop: {n.id}")
+                x, y, w, h = parent["bounds"]
+                ox, oy, ow, oh = parent.get("child_space") or (0, 0, w, h)
+                if min(ow, oh) <= 0:
+                    raise ValueError(f"Invalid crop transform: {n.id}")
+                cx, cy, cw, ch = child["bounds"]
+                sx, sy = w / ow, h / oh
+                actual_box = (
+                    x,
+                    y,
+                    w,
+                    h,
+                    (cx - ox) * sx,
+                    (cy - oy) * sy,
+                    (ow + ox - cx - cw) * sx,
+                    (oh + oy - cy - ch) * sy,
+                )
+                if math.dist(actual_box, (n.x, n.y, n.w, n.h, *n.image_insets)) > 0.01:
+                    raise ValueError(f"Framed crop shifted on readback: {n.id}")
             if str(data.get("path", "")).lower().endswith(".pptx") and equations.SPAN.findall(
                 n.text
             ) != items[n.id].get("equations", []):
                 raise ValueError(f"Equation failed readback: {n.id}")
         nodes = endpoints(p)
+        paths = {e.id: route(p, e, nodes) for e in p.edges}
+        gaps = crossovers.plan(p, paths)
         for e in p.edges:
             if e.id not in items or any(
                 items[e.id].get(k) != getattr(e, k) for k in ("source", "target")
             ):
                 raise ValueError(f"Invalid connection: {e.id}")
+            actual_gaps = items[e.id].get("gaps", [])
+            expected_gaps = gaps.get(e.id, ())
+            if len(expected_gaps) != len(actual_gaps) or any(
+                math.dist(v.before, a) > 0.01 or math.dist(v.after, b) > 0.01
+                for v, (a, b) in zip(expected_gaps, actual_gaps)
+            ):
+                raise ValueError(f"Crossing clearance changed on readback: {e.id}")
             if e.start_at is not None or e.end_at is not None:
                 path = items[e.id].get("route", [])
-                expected = route(p, e, nodes)
+                expected = paths[e.id]
                 if not path or any(math.dist(path[i], expected[i]) > 0.01 for i in (0, -1)):
                     raise ValueError(f"Connector port changed on readback: {e.id}")
             if e.waypoints:

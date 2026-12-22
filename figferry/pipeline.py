@@ -4,7 +4,17 @@ import hashlib
 import tempfile
 from pathlib import Path
 
-from . import channels, comparison, core, layout, projection, registration, review, routing
+from . import (
+    channels,
+    comparison,
+    core,
+    crossovers,
+    layout,
+    projection,
+    registration,
+    review,
+    routing,
+)
 from .model import Scene, endpoints
 
 MAX_REPAIRS = 3
@@ -63,6 +73,11 @@ def _fix_page(page, findings, canvas, rejected):
         changed.extend(layout.place_captions(page, canvas))
     if reroute:
         nodes = endpoints(page)
+        # Visibly separate independently verified routes before moving any long returns.
+        separated = crossovers.repair(page, findings, nodes)
+        if separated:
+            changed.extend(separated)
+            reroute.clear()
         local = False
         if plan and plan.reference:
             through_text = {
@@ -150,7 +165,10 @@ def _draw_and_review(scene, path, folder, sources, region, capture=None):
 
 def _regression(previous, pages, changes):
     for old, new in zip(previous, pages):
-        rerouted = any(c["operation"] == "reroute" and c["page"] == old["page"] for c in changes)
+        rerouted = any(
+            c["operation"] in ("reroute", "separate_crossing") and c["page"] == old["page"]
+            for c in changes
+        )
         if rerouted and not new["passed"]:
             before = old.get("diagnostic_reference")
             after = new.get("diagnostic_reference")

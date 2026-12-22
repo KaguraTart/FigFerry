@@ -112,6 +112,16 @@ def test_local_registration_respects_locks_and_improves_evidence():
     p.edges = []
     n.group = "block"
     assert not registration.suggest(p, original.size, original, rendered)
+    p.review.bounds["block"] = (40, 60, 74, 22)
+    p.edges = [Edge(id="outside", source="block", target="b")]
+    (group_hint,) = registration.suggest(p, original.size, original, rendered)
+    assert not group_hint["movable"]
+    # Alignment may adjust the font inside a measured group, never a port or a child box.
+    scaled = {**group_hint, "font_scale": 0.9, "correlation": 0.9, "dy": 0}
+    assert registration.align(p, original.size, [scaled])
+    assert n.size == pytest.approx(12.6)
+    assert (n.x, n.y, n.w, n.h) == p.review.bounds["block"]
+    assert n.align == "center"
 
 
 def test_line_evidence_identifies_displaced_connector_without_changing_design():

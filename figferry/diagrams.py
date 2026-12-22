@@ -7,9 +7,9 @@ from xml.etree import ElementTree as ET
 
 from defusedxml.ElementTree import fromstring
 
-from . import FONT
+from . import FONT, crossovers, projection
 from .assets import raster
-from .file_audit import arrow_info, elbow
+from .file_audit import arrow_info, elbow, join_sections
 from .model import endpoints, ports, site_ratio
 from .routing import route
 
@@ -115,7 +115,8 @@ def stencil(n):
 
 def render(scene, path, folder):
     doc = ET.Element("mxfile", host="FigFerry")
-    for p in scene.pages:
+    for original in scene.pages:
+        p = crossovers.expand(projection.image_frames(original))
         diagram = ET.SubElement(doc, "diagram", id=p.id, name=p.id)
         model = ET.SubElement(
             diagram,
@@ -382,7 +383,9 @@ def inspect(path):
                 "id": page_key(p),
                 "width": float(model.get("pageWidth", "0")) / SCALE,
                 "height": float(model.get("pageHeight", "0")) / SCALE,
-                "items": items,
+                "items": join_sections(items)
+                if any(i["id"].startswith("jump:") for i in items)
+                else items,
             }
         )
     return {"pages": pages}

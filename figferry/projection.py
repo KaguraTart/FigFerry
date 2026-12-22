@@ -85,12 +85,67 @@ def expand(page):
     return nodes
 
 
+def image_frames(page):
+    """Keep the atomic crop at its original size inside a native, movable frame."""
+    if not any(n.image_insets for n in page.nodes):
+        return page
+    nodes = []
+    for n in page.nodes:
+        if n.image_insets is None:
+            nodes.append(n)
+            continue
+        left, top, right, bottom = n.image_insets
+        # Internal member names use the same reserved separator as native bend anchors.
+        frame = Node(id=n.id, kind="rect", x=n.x, y=n.y, w=n.w, h=n.h)
+        nodes.append(frame.model_copy(update={"id": "frame:" + n.id, "group": n.id}))
+        nodes.append(
+            n.model_copy(
+                update={
+                    "id": "crop:" + n.id,
+                    "group": n.id,
+                    "image_insets": None,
+                    "x": n.x + left,
+                    "y": n.y + top,
+                    "w": n.w - left - right,
+                    "h": n.h - top - bottom,
+                }
+            )
+        )
+    return page.model_copy(update={"nodes": nodes})
+
+
+def _restore_crop(page, node, box):
+    from . import routing
+    from .model import endpoints
+
+    x, y, w, h = box
+    if node.rotation or node.group or node.image_insets or node.w * node.h < 0.65 * w * h:
+        return False
+    margins = (node.x - x, node.y - y, x + w - node.x - node.w, y + h - node.y - node.h)
+    if min(margins) < -1e-6:
+        return False
+    frame = node.model_copy(update={"x": x, "y": y, "w": w, "h": h})
+    sites = endpoints(page)
+    sites[node.id] = frame
+    for edge in page.edges:
+        path = routing.route(page, edge, sites)
+        if edge.source == node.id:
+            path = path[:2]
+        elif edge.target == node.id:
+            path = path[-2:]
+        if routing.hits(path, frame, margin=-0.01):
+            return False
+    node.image_insets = tuple(max(0, v) for v in margins)
+    node.x, node.y, node.w, node.h = box
+    return True
+
+
 def restore_bounds(page, node, box, canvas):
     """Keep depth and layer spacing when correcting the measured front rectangle."""
-    if node.image and abs(box[2] * node.h - box[3] * node.w) > 0.01 * box[3] * node.w:
-        # Revising the crop requires the original pixels. Stretching it to fit
-        # the former envelope can also put a connector guide inside the image.
-        return False
+    if node.image and (
+        node.image_insets or abs(box[2] * node.h - box[3] * node.w) > 0.01 * box[3] * node.w
+    ):
+        return _restore_crop(page, node, box)
     group = node.group
     parts = {n.id: n for n in page.nodes if n.group == group} if group else {}
     replacement = None
