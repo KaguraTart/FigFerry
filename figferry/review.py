@@ -223,6 +223,21 @@ def connections(page, nodes, routes):
                 "Separate endpoints.",
                 "The arrowhead fits between objects.",
             )
+        # A moved terminal can overtake its last guide. The IDs still match but
+        # the arrow then points back out of the object it should enter.
+        if e.waypoints or e.via:
+            for key, leg in ((e.source, path[:2]), (e.target, path[-2:])):
+                n = nodes[key]
+                if n.kind == "junction" or key in panel_ids:
+                    continue
+                if routing.hits(leg, n, margin=-min(0.75, n.w / 4, n.h / 4)):
+                    yield finding(
+                        "connector_inside_terminal",
+                        [e.id, key],
+                        f"Terminal segment {leg} crosses inside {key}",
+                        "Move the adjacent guide outside the attachment face.",
+                        "The connector approaches its site from outside the object.",
+                    )
         for n in routing.obstacles(page, e, nodes, panel_ids):
             if not routing.hits(path, n, margin=-min(0.75, n.w / 4, n.h / 4)):
                 continue

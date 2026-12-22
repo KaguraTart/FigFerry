@@ -2,7 +2,7 @@
 
 import pytest
 
-from figferry import pipeline, review, routing
+from figferry import pipeline, projection, review, routing
 from figferry.model import Page
 
 
@@ -58,3 +58,40 @@ def test_reject_large_visual_drop_when_rerouting_a_failed_draft():
     assert not pipeline._regression([initial], [{**after, "passed": True}], reroute)
     assert not pipeline._regression([initial], [{**after, "diagnostic_reference": 0.93}], reroute)
     assert not pipeline._regression([initial], [after], [{"page": "b", "operation": "reroute"}])
+
+
+def test_recropped_image_is_not_stretched_across_its_guide():
+    page = Page(
+        id="one",
+        nodes=[
+            {"id": "a", "x": 10, "y": 60, "w": 40, "h": 50},
+            {
+                "id": "b",
+                "x": 200,
+                "y": 50,
+                "w": 90,
+                "h": 70,
+                "kind": "image",
+                "image": "crop.png",
+                "reason": "Irreducible texture",
+            },
+        ],
+        edges=[
+            {
+                "id": "wire",
+                "source": "a",
+                "start": "right",
+                "target": "b",
+                "end": "left",
+                "waypoints": [[194, 85]],
+            }
+        ],
+    )
+    box = page.nodes[1]
+    assert not projection.restore_bounds(page, box, (180, 50, 110, 70), (300, 200))
+    assert box.x == 200
+    assert review.review_page(page, (300, 200))["passed"]
+    box.x = 180
+    result = review.review_page(page, (300, 200))
+    assert not result["passed"]
+    assert "connector_inside_terminal" in {item["code"] for item in result["findings"]}

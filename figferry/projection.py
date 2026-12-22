@@ -87,6 +87,10 @@ def expand(page):
 
 def restore_bounds(page, node, box, canvas):
     """Keep depth and layer spacing when correcting the measured front rectangle."""
+    if node.image and abs(box[2] * node.h - box[3] * node.w) > 0.01 * box[3] * node.w:
+        # Revising the crop requires the original pixels. Stretching it to fit
+        # the former envelope can also put a connector guide inside the image.
+        return False
     group = node.group
     parts = {n.id: n for n in page.nodes if n.group == group} if group else {}
     replacement = None
